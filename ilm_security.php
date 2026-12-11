@@ -169,6 +169,10 @@ else {
           // $stringDebugAuxFile = ""; //Debug
           $fs = get_file_storage();
           $file_moodledata = $fs->get_file_by_id($fileid);
+          if (!$file_moodledata) {
+            http_response_code(404);
+            exit;
+            }
           $strFileContent = $file_moodledata->get_content();
           $stringDebugAuxFile = $file_moodledata->get_filename() . "/"; //Debug
           if ($DEBUG) { //DEBUG
