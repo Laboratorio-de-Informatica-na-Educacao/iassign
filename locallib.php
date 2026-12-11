@@ -10676,14 +10676,15 @@ class iassign_log {
     $newentry = new stdClass();
     $newentry->time = time();
     $newentry->userid = $USER->id;
-    $newentry->ip = $_SERVER['REMOTE_ADDR'];
+    // Fallback to empty values in CLI executions where web server globals are absent.
+    $newentry->ip = $_SERVER['REMOTE_ADDR'] ?? getremoteaddr();
     $newentry->course = $COURSE->id;
     $newentry->cmid = $cmid;
     $newentry->ilmid = $ilmid;
     $newentry->action = $action;
     $newentry->info = $information;
     $newentry->language = current_language();
-    $newentry->user_agent = $_SERVER['HTTP_USER_AGENT'];
+    $newentry->user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
     if (ini_get("browscap") && function_exists('get_browse')) {
       $browser = get_browse(null, true);
       $newentry->javascript = $browser['javascript'];
