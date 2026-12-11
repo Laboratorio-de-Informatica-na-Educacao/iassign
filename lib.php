@@ -497,7 +497,7 @@ function iassign_pluginfile ($course, $cm, $context, $filearea, $args, $forcedow
         break; // found the {iassign_statement} associated {files}
       //D echo "{files} : id=" . $one_file->get_id() . ", filename=" . $one_file->get_filename() . "<br/>\n";
       }
-    if (!$one_file || $one_file->filename == ".") {
+    if (!$one_file || $one_file->get_filename() == ".") {
       //D echo "Ops! Not found...<br/>"; exit;
       return false;
       }
