@@ -13,13 +13,6 @@
  * <b>License</b> 
  *  - http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-/**
- * Moodle core defines constant MOODLE_INTERNAL which shall be used to make sure that the script is included and not called directly.
- */
-if(!defined('MOODLE_INTERNAL')) {
-  die('Direct access to this script is forbidden.');    ///  It must be included from a Moodle page
-}
-
 require_once("../../config.php");
 require_once("lib.php");
 require_once($CFG->libdir . '/gradelib.php');
@@ -32,7 +25,8 @@ if(!$course = $DB->get_record('course', array('id' => $id))) {
 
 require_course_login($course);
 $PAGE->set_pagelayout('incourse');
-add_to_log($course->id, "iassign", "view all", "index.php?id=$course->id", "");
+// Trigger standard Events API log instead of removed add_to_log().
+\mod_iassign\event\course_module_instance_list_viewed::create_from_course($course)->trigger();
 
 
 /// Get all required stringsia
