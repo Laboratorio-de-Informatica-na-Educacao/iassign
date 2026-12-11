@@ -353,16 +353,6 @@ function iassign_print_recent_activity ($course, $isteacher, $timestart) {
   }
 
 
-/// Function to be run periodically according to the moodle cron
-//  This function searches for things that need to be done, such
-//  as sending out mail, toggling flags etc ...
-//  @return boolean Return the state of function.
-function iassign_cron () {
-  global $DB, $CFG;
-  return true;
-  }
-
-
 /// Must return an array of grades for a given instance of this module,
 //  indexed by user.  It also returns a maximum allowed grade.
 //  Example:
