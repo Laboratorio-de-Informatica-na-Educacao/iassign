@@ -1929,6 +1929,7 @@ silva1OriginalData () {
             get_string('comment_not_answer_this', 'iassign') // 'Do not answer this message'
             );
           $message = new \core\message\message();
+          $message->courseid = $this->course->id;
           $message->component = 'mod_iassign';
           $message->name = 'message';
           $message->userfrom = core_user::get_noreply_user();
@@ -1965,6 +1966,7 @@ silva1OriginalData () {
           'action' => 'view',
           'iassign_current' => $this->activity->get_activity()->id));
       $message = new \core\message\message();
+      $message->courseid = $this->course->id;
       $message->component = 'mod_iassign';
       $message->name = 'message';
       $message->userfrom = core_user::get_noreply_user();
@@ -1994,6 +1996,7 @@ silva1OriginalData () {
           get_string('comment_not_answer_this', 'iassign') // 'Do not answer this message'
           );
         $message = new \core\message\message();
+        $message->courseid = $this->course->id;
         $message->component = 'mod_iassign';
         $message->name = 'message';
         $message->userfrom = core_user::get_noreply_user();
