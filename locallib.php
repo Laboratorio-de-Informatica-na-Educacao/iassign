@@ -3100,13 +3100,14 @@ silva1OriginalData () {
     //1 $grade = $DB->get_records('iassign_statement', array('iassignid' => $iassignid, 'type_iassign' => 3)); //1
     //1 $sum_grade = 0; //1
     //1 foreach ($grade as $tmp) { $sum_grade += $tmp->grade; } //1
-    //2 Solution 2
-    $array_sum_grade = $DB->get_records_sql("SELECT SUM(grade) as total FROM {iassign_statement} s WHERE s.iassignid = '$iassignid' AND s.type_iassign=3"); //2
-    //2 foreach ($array_sum_grade as $array_item) { $sum_grade = $array_item->total; break; } // nao necessario, basta 'key(...)' abaixo
-    if (key($array_sum_grade))
-      $sum_grade = key($array_sum_grade); //2
-    else
-      $sum_grade = 0; //2
+    // Use get_field_sql to avoid PHP 8 float-to-int array key truncation on decimal grades.
+    $sum_grade = $DB->get_field_sql(
+      "SELECT SUM(grade) FROM {iassign_statement} WHERE iassignid = :iassignid AND type_iassign = 3",
+      array('iassignid' => $iassignid)
+    );
+    if (!$sum_grade) {
+      $sum_grade = 0;
+      }
 
     $grade_iassign = $DB->get_record("iassign", array("id" => $iassignid));
     $grades = NULL;
