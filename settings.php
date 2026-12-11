@@ -229,7 +229,7 @@ else if ($action == 'confirm_upgrade') {
 
   $lang = current_language();
 
-  if (array_key_exists($lang, $upgrade_xml->description))
+  if ($upgrade_xml && isset($upgrade_xml->description->$lang))
     $description = $upgrade_xml->description->$lang;
   else
     $description = $upgrade_xml->description->en;
@@ -272,8 +272,7 @@ else if ($action == 'config') {
 
   if (!isset($ilm) || !$ilm) return; // debug security...
 
-  // $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = :parent ORDER BY s.version DESC'; // must find ":parent" is $ilm->id
-  $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = '. $ilm->id . ' ORDER BY s.version DESC'; // more efficient, one string replacement less
+  $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = :parent ORDER BY s.version DESC';
   $iassign_ilm_parent = $DB->get_records_sql($sql_query, array('parent' => $ilm->id));
   array_unshift($iassign_ilm_parent, $ilm);
 
