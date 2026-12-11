@@ -8573,7 +8573,7 @@ class ilm_settings {
       $param->iassign_ilmid = $ilm_param_id;
       $param->param_name = "";
       $param->param_value = "";
-      $param->description = "";
+      $param->description = array('text' => '', 'format' => FORMAT_HTML);
       $param->visible = 1;
       }
     elseif ($action == 'edit') {
@@ -8590,7 +8590,7 @@ class ilm_settings {
           $param->param_value = str_replace(", ", "\n", $iassign_ilm_config->param_value); //MOOC2014
 
         $param->param_value = $iassign_ilm_config->param_value;
-        $param->description = $iassign_ilm_config->description;
+        $param->description = array('text' => $iassign_ilm_config->description, 'format' => FORMAT_HTML);
         $param->visible = $iassign_ilm_config->visible;
         }
       }
@@ -8606,7 +8606,7 @@ class ilm_settings {
         else //MOOC2014
           $param->param_value = str_replace(", ", "\n", $iassign_ilm_config->param_value); //MOOC2014
 
-        $param->description = $iassign_ilm_config->description;
+        $param->description = array('text' => $iassign_ilm_config->description, 'format' => FORMAT_HTML);
         $param->visible = $iassign_ilm_config->visible;
         }
       }
@@ -8647,7 +8647,7 @@ class ilm_settings {
     else //MOOC2014
       $newentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $newentry->description = $param->description;
+    $newentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $newentry->visible = $param->visible;
 
     $newentry->id = $DB->insert_record("iassign_ilm_config", $newentry);
@@ -8675,7 +8675,7 @@ class ilm_settings {
     else //MOOC2014
       $updentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $updentry->description = $param->description;
+    $updentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $updentry->visible = $param->visible;
 
     if (!$DB->update_record("iassign_ilm_config", $updentry)) {
@@ -8699,7 +8699,7 @@ class ilm_settings {
     else //MOOC2014
       $newentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $newentry->description = $param->description;
+    $newentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $newentry->visible = $param->visible;
 
     $newentry->id = $DB->insert_record("iassign_ilm_config", $newentry);
