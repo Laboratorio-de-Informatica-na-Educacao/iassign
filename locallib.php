@@ -7035,7 +7035,8 @@ class activity {
     $event->eventtype = 'due';
     $event->timestart = $iassign_statement_activity_item->timeavailable;
     $event->timeduration = ($iassign_statement_activity_item->timedue - $iassign_statement_activity_item->timeavailable);
-    calendar_event::create($event);
+    // Skip capability checks so restore and module updates succeed without calendar:manageentries.
+    calendar_event::create($event, false);
     } // static function add_calendar($iassignid)
 
 
@@ -7066,7 +7067,7 @@ class activity {
       $event->timeduration = ($iassign_statement_activity_item->timedue - $iassign_statement_activity_item->timeavailable);
 
       $calendarevent = calendar_event::load($event->id);
-      $calendarevent->update($event);
+      $calendarevent->update($event, false);
     } else
       $this->add_calendar($iassignid);
     }
