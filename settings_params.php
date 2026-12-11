@@ -24,6 +24,7 @@ require_login();
 if (isguestuser()) { // security!
   die();
   }
+require_capability('moodle/site:config', context_system::instance());
 
 //Parameters GET e POST (parâmetros GET e POST)
 $ilm_param_id = optional_param('ilm_param_id', 0, PARAM_INT);

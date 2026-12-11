@@ -48,14 +48,13 @@ function iassign_supports ($feature) {
   switch ($feature) {
     case FEATURE_GROUPS: return true;//F
     case FEATURE_GROUPINGS: return true;//F
-    case FEATURE_GROUPMEMBERSONLY: return true;//F
     case FEATURE_MOD_INTRO: return true;
     case FEATURE_SHOW_DESCRIPTION: return true;
     case FEATURE_COMPLETION_TRACKS_VIEWS: return true;
     case FEATURE_GRADE_HAS_GRADE: return true;
     case FEATURE_GRADE_OUTCOMES: return true;
-    case FEATURE_GRADE_HAS_GRADE: return true;
     case FEATURE_BACKUP_MOODLE2: return true;
+    case FEATURE_MOD_PURPOSE: return MOD_PURPOSE_ASSESSMENT;
     default: return null;
     }
   }
@@ -184,7 +183,7 @@ function iassign_grade_item ($iassign) {
 
   if ($iassign->grade > 0) {
     $params['gradetype'] = GRADE_TYPE_VALUE;
-    $params['gradiLMx'] = $iassign->grade;
+    $params['grademax'] = $iassign->grade;
     $params['grademin'] = 0;
     }
   else {
@@ -255,12 +254,12 @@ function iassign_grade_item_update ($iassignid) {
   $params['iteminstance'] = $iassignid;
   $params['gradetype'] = GRADE_TYPE_VALUE;
   if ($sum_grade != 0) {
-    $params['gradiLMx'] = $sum_grade;
-    $params['rawgradiLMx'] = $sum_grade;
+    $params['grademax'] = $sum_grade;
+    $params['rawgrademax'] = $sum_grade;
     }
   else {
-    $params['gradiLMx'] = 0;
-    $params['rawgradiLMx'] = 0;
+    $params['grademax'] = 0;
+    $params['rawgrademax'] = 0;
     }
   $params['grademin'] = 0;
 
@@ -269,7 +268,7 @@ function iassign_grade_item_update ($iassignid) {
   $grades = $DB->get_records('grade_grades', array('itemid' => $iassignid));
   if ($grades) {
     foreach ($grades as $grade) {
-      $grade->rawgradiLMx = $params['rawgradiLMx'];
+      $grade->rawgrademax = $params['rawgrademax'];
       $DB->update_record("grade_grades", $grade);
       }
     }
@@ -295,7 +294,7 @@ function iassign_delete_instance ($id) {
         foreach ($iassign_statements_submissions as $iassign_statements_submission) {
           $DB->delete_records('iassign_submission_comment', array('iassign_submissionid' => $iassign_statements_submission->id));
           }
-        $DB->delete_records("iassign_submission ", array("iassign_statementid" => $iassign_statement->id));
+        $DB->delete_records("iassign_submission", array("iassign_statementid" => $iassign_statement->id));
         }
       // Drafts ("save current state") and group presence heartbeats of this activity
       $DB->delete_records("iassign_submission_state", array("iassign_statementid" => $iassign_statement->id));
@@ -353,16 +352,6 @@ function iassign_print_recent_activity ($course, $isteacher, $timestart) {
   }
 
 
-/// Function to be run periodically according to the moodle cron
-//  This function searches for things that need to be done, such
-//  as sending out mail, toggling flags etc ...
-//  @return boolean Return the state of function.
-function iassign_cron () {
-  global $DB, $CFG;
-  return true;
-  }
-
-
 /// Must return an array of grades for a given instance of this module,
 //  indexed by user.  It also returns a maximum allowed grade.
 //  Example:
@@ -408,7 +397,8 @@ function iassign_scale_used ($iassignid, $scaleid) {
 //  @param $scaleid int
 //  @return boolean True if the scale is used by any ia
 function iassign_scale_used_anywhere ($scaleid) {
-  if ($scaleid and record_exists('iassign', 'grade', -$scaleid)) {
+  global $DB;
+  if ($scaleid and $DB->record_exists('iassign', array('grade' => -$scaleid))) {
     return true;
     }
   else {
@@ -506,7 +496,7 @@ function iassign_pluginfile ($course, $cm, $context, $filearea, $args, $forcedow
         break; // found the {iassign_statement} associated {files}
       //D echo "{files} : id=" . $one_file->get_id() . ", filename=" . $one_file->get_filename() . "<br/>\n";
       }
-    if (!$one_file || $one_file->filename == ".") {
+    if (!$one_file || $one_file->get_filename() == ".") {
       //D echo "Ops! Not found...<br/>"; exit;
       return false;
       }

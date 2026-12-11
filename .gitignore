@@ -1,2 +1,6 @@
 # Logs written by db/upgrade.php on each local upgrade
 ilm_debug/upgrade_*.txt
+
+# Local exported courses used for manual testing
+curso-exportado/
+

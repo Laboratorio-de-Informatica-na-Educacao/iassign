@@ -48,12 +48,9 @@ if (!is_siteadmin()) { // ./lib/accesslib.php
   exit();
   }
 
-//$PAGE->set_context(context_system::instance());
-//$PAGE->set_url('/admin/settings.php', array('section' => $section));
-//$PAGE->set_pagetype('admin-setting-' . $section);
-//$PAGE->set_pagelayout('admin');
-//$PAGE->navigation->clear_cache();
-//navigation_node::require_admin_tree();
+// Configure page context and URL before rendering Moodle header.
+$PAGE->set_context(context_system::instance());
+$PAGE->set_url('/mod/iassign/settings_activities.php');
 
 print $OUTPUT->header();
 print $OUTPUT->box(get_string('see_ilm_activities', 'iassign'));
@@ -179,12 +176,12 @@ $str .= "<table id='outlinetable' class='generaltable boxaligncenter' width='100
 $str .= "<tr class='course'><td class='course' title='course.id'>c.id</td><td class='course' colspan='4' title='course.fullname'>{course}.fullname</td></tr>\n";
 $str .= "<tr><td title='context.id'>cxtid</td><td title='iAssign statement id'>{ia}.id</td><td title='ID:={course_modules}.id to access mod/iassign/view.php?id=ID'>{course_modules}.id</td><td># files</td><td>fullname</td></tr>\n";
 $sizeList = sizeof($list_all_instances_of_iassign);
-for ($ii=0; $ii<=$sizeList; $ii++) {
-  $context_statement = $all_context[$ii]; //REVER!!!!
-  $list_of_iassign = $list_all_instances_of_iassign[$ii]; //  title='iassign_statement.id'
-  $list_of_files = $list_of_ia_files[$ii]; // { ia_id, ia_file, ia_filesid, filesid=files.id, filename=files.filename, itemid=files.itemid, contextid=files.contextid }
+for ($ii=0; $ii<$sizeList; $ii++) {
+  $context_statement = $all_context[$ii];
+  $list_of_iassign = $list_all_instances_of_iassign[$ii];
+  $list_of_files = $list_of_ia_files[$ii];
 
-  if (!$list_of_iassign || !$list_of_iassign->courseid) continue; // jump this item, it is empty!
+  if (!$list_of_iassign || empty($list_of_iassign->courseid)) continue;
 
   $courseid = $list_of_iassign->courseid; // last {course}.id
   if ($courseid!=$courseid0) { // new course
@@ -208,8 +205,8 @@ for ($ii=0; $ii<=$sizeList; $ii++) {
       $msgUpdateItem = ""; $msgUpdateIA = ""; $msgFilesNotFound = "";
       if ($item->itemid!=$item->ia_id)
         $msgUpdateItem = " title='must update {files}.itemid <- {iassign_statement}.id=" . $item->ia_id . "' class='error'"; // td {files}.itemid              <- {iassign_statement}.id
-      if ($item->filename!="." && $item->ia_filesid!=$item->filesid) // item->ia_filesid={iassign_statement}.filesid != item->filesid={files}.id
-        $msgUpdateIA = " title='must update {iassign_statement}.filesid <- {files}.id=" . $item->id . "' class='error'";     // td {iassign_statement}.filesid <- {files}.id
+      if ($item->filename!="." && $item->ia_filesid!=$item->filesid)
+        $msgUpdateIA = " title='must update {iassign_statement}.filesid <- {files}.id=" . $item->filesid . "' class='error'";
       if ($item->filesid == NULL)
         $msgFilesNotFound = " title='lost file!' class='error'";
       $str .= "<tr><td title='{iassign_statement}.id - item " . $jj . "'>" . $item->ia_id . "</td>\n";  // {iassign_statement}.id
