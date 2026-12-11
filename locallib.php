@@ -10620,7 +10620,7 @@ class iassign_language {
   //  @return string Return an string in the language selected
   static function get_description_lang ($lang, $descriptions) {
     $description_lang = "";
-    $description = json_decode($descriptions);
+    $description = json_decode((string)$descriptions);
     if ($description == null) {
       $description_lang = $descriptions;
       }
@@ -10642,7 +10642,7 @@ class iassign_language {
   //  @return string Return as string with all languages
   static function get_all_lang ($descriptions) {
     $langs = "";
-    $description = json_decode($descriptions);
+    $description = json_decode((string)$descriptions);
     if ($description) {
       foreach ($description as $key => $value) {
         $langs .= $key . " ; ";
@@ -10658,7 +10658,10 @@ class iassign_language {
   //  @return string Return as string with xml tags
   static function json_to_xml ($json) {
     $xml = "";
-    $json = json_decode($json);
+    $json = json_decode((string)$json);
+    if (!$json) {
+      return $xml;
+      }
     foreach ($json as $key => $value) {
       $xml .= "\n    <" . $key . ">" . $value . "</" . $key . ">";
       }
