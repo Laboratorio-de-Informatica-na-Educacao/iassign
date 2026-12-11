@@ -48,13 +48,11 @@ function iassign_supports ($feature) {
   switch ($feature) {
     case FEATURE_GROUPS: return true;//F
     case FEATURE_GROUPINGS: return true;//F
-    case FEATURE_GROUPMEMBERSONLY: return true;//F
     case FEATURE_MOD_INTRO: return true;
     case FEATURE_SHOW_DESCRIPTION: return true;
     case FEATURE_COMPLETION_TRACKS_VIEWS: return true;
     case FEATURE_GRADE_HAS_GRADE: return true;
     case FEATURE_GRADE_OUTCOMES: return true;
-    case FEATURE_GRADE_HAS_GRADE: return true;
     case FEATURE_BACKUP_MOODLE2: return true;
     case FEATURE_MOD_PURPOSE: return MOD_PURPOSE_ASSESSMENT;
     default: return null;
