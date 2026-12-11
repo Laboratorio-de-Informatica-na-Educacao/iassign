@@ -184,7 +184,7 @@ function iassign_grade_item ($iassign) {
 
   if ($iassign->grade > 0) {
     $params['gradetype'] = GRADE_TYPE_VALUE;
-    $params['gradiLMx'] = $iassign->grade;
+    $params['grademax'] = $iassign->grade;
     $params['grademin'] = 0;
     }
   else {
@@ -255,12 +255,12 @@ function iassign_grade_item_update ($iassignid) {
   $params['iteminstance'] = $iassignid;
   $params['gradetype'] = GRADE_TYPE_VALUE;
   if ($sum_grade != 0) {
-    $params['gradiLMx'] = $sum_grade;
-    $params['rawgradiLMx'] = $sum_grade;
+    $params['grademax'] = $sum_grade;
+    $params['rawgrademax'] = $sum_grade;
     }
   else {
-    $params['gradiLMx'] = 0;
-    $params['rawgradiLMx'] = 0;
+    $params['grademax'] = 0;
+    $params['rawgrademax'] = 0;
     }
   $params['grademin'] = 0;
 
@@ -269,7 +269,7 @@ function iassign_grade_item_update ($iassignid) {
   $grades = $DB->get_records('grade_grades', array('itemid' => $iassignid));
   if ($grades) {
     foreach ($grades as $grade) {
-      $grade->rawgradiLMx = $params['rawgradiLMx'];
+      $grade->rawgrademax = $params['rawgrademax'];
       $DB->update_record("grade_grades", $grade);
       }
     }
@@ -295,7 +295,7 @@ function iassign_delete_instance ($id) {
         foreach ($iassign_statements_submissions as $iassign_statements_submission) {
           $DB->delete_records('iassign_submission_comment', array('iassign_submissionid' => $iassign_statements_submission->id));
           }
-        $DB->delete_records("iassign_submission ", array("iassign_statementid" => $iassign_statement->id));
+        $DB->delete_records("iassign_submission", array("iassign_statementid" => $iassign_statement->id));
         }
       // Drafts ("save current state") and group presence heartbeats of this activity
       $DB->delete_records("iassign_submission_state", array("iassign_statementid" => $iassign_statement->id));
