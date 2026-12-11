@@ -1395,7 +1395,36 @@ class iassign {
           if (submissions[j].exerciseid == selected_exercises[actual_exercise]) {
             final_url = submissions[j].ilm;
             break;
-silva1OriginalData () {
+            }
+          }
+        final_url += "?iLM_PARAM_AssignmentURL=true&iLM_PARAM_Assignment=" + encodeURIComponent(student_answer) + "&iLM_PARAM_TeacherAutoEval=true";
+        actual_answer_url = student_answer;
+
+        window.frames["ifrm"].location=final_url;
+        }
+      }
+
+    var break_student = -1;
+    var break_exercise = -1;
+
+    function verifyBreak () {
+      if (actual_student == break_student && actual_exercise == break_exercise) {
+        postResultAutoEval(-6);
+        break_student = -1;
+        break_exercise = -1;
+        return;
+      } else {
+        break_student = actual_student;
+        break_exercise = actual_exercise;
+        }
+      }
+
+    // Called by the iLM to fetch the student answer URL and original activity data during re-evaluation.
+    function getStudentAnswerURL () {
+      return actual_answer_url;
+      }
+
+    function getAutoEvalOriginalData () {
       return original_propositions[actual_exercise];
       }
 
