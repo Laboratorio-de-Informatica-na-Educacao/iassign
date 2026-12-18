@@ -6,9 +6,19 @@
  * Used by:
  *  - locallib.php (class iassign): save_state(), group submission sync, the group panel printed above the iLM
  *  - group_ajax.php: lightweight AJAX endpoint polled by the group panel (status, history, version, restore)
+ *  - classes/collab_script.php: scripted collaboration (teammates' versions, pair messages, message before submitting)
  *
- * Saved states live in {iassign_submission_state}, an append-only log: in a group activity every save inserts one
- * identical row per group member ('userid'), with 'authorid' = who actually clicked "Save". Restoring an old version
+ * Group modes of an iAssign instance (see mode()):
+ *  - MODE_INDIVIDUAL: no group work;
+ *  - MODE_SHARED ({iassign}.group_submission = 1): one submission shared by the group - saved states and submissions are
+ *    replicated to every member;
+ *  - MODE_SCRIPT ({iassign}.collab_script = 1): scripted collaboration - each member has their own solution and grade
+ *    (nothing is replicated), see classes/collab_script.php.
+ * group_member_ids() = the student's group (both group modes); member_ids() = who shares the student's submission
+ * (the group only in MODE_SHARED). The group size logged for the research always comes from group_member_ids().
+ *
+ * Saved states live in {iassign_submission_state}, an append-only log: in a shared-submission activity every save inserts
+ * one identical row per group member ('userid'), with 'authorid' = who actually clicked "Save". Restoring an old version
  * never deletes anything: it appends a new state with the old content.
  *
  * @package   mod_iassign
@@ -21,6 +31,13 @@ namespace mod_iassign;
 defined('MOODLE_INTERNAL') || die();
 
 class group_collab {
+
+  /** Group mode: individual activity (no group work). */
+  const MODE_INDIVIDUAL = 0;
+  /** Group mode: one submission shared by the group ({iassign}.group_submission = 1). */
+  const MODE_SHARED = 1;
+  /** Group mode: scripted collaboration ({iassign}.collab_script = 1). */
+  const MODE_SCRIPT = 2;
 
   /** Polling interval of the group panel while some teammate has the activity open (ms). */
   const POLL_FAST_MS = 3000;
@@ -51,38 +68,88 @@ class group_collab {
     }
 
   /// Triggers one of the research events (classes/event/*) of the current user in this iAssign instance.
-  //  'other' always gets iassign_statementid and groupsize (1 = individual condition).
-  public function trigger_event ($eventname, $statementid, $objectid, $other = array()) {
+  //  'other' always gets iassign_statementid, groupsize (1 = individual condition) and groupmode (MODE_*).
+  //  $data: extra event data, e.g. array('relateduserid' => ...).
+  public function trigger_event ($eventname, $statementid, $objectid, $other = array(), $data = array()) {
     global $USER;
     $other['iassign_statementid'] = (int) $statementid;
-    $other['groupsize'] = count($this->member_ids($USER->id));
+    $other['groupsize'] = $this->group_size($USER->id);
+    $other['groupmode'] = $this->mode();
     $class = '\\mod_iassign\\event\\' . $eventname;
-    $event = $class::create(array(
+    $event = $class::create(array_merge($data, array(
       'objectid' => (int) $objectid,
       'context'  => \context_module::instance($this->cm->id),
       'other'    => $other
-      ));
+      )));
     $event->trigger();
     }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Group membership
+  // Group mode and membership
+
+  /// Group mode (MODE_*) of an {iassign} record (or of the settings form values).
+  public static function mode_of ($iassign) {
+    if (!empty($iassign->collab_script))
+      return self::MODE_SCRIPT;
+    if (!empty($iassign->group_submission))
+      return self::MODE_SHARED;
+    return self::MODE_INDIVIDUAL;
+    }
+
+  /// Group mode (MODE_*) of this iAssign instance.
+  public function mode () {
+    return self::mode_of($this->iassign);
+    }
+
+  /// The {iassign} record of this instance.
+  public function iassign () {
+    return $this->iassign;
+    }
+
+  /// The course module of this instance.
+  public function cm () {
+    return $this->cm;
+    }
+
+  /// Id of the course of this instance.
+  public function courseid () {
+    return $this->courseid;
+    }
 
   /// Ids of the groups of $userid that count for this iAssign instance
-  //  (empty when group submission is disabled or the student has no group).
+  //  (empty in an individual activity, or when the student has no group).
+  //  Scripted collaboration: a single group, the pair - the lowest id if the student is in several groups of the grouping.
   public function user_groupids ($userid) {
-    if (empty($this->iassign->group_submission))
+    $mode = $this->mode();
+    if ($mode == self::MODE_INDIVIDUAL)
       return array();
 
     $groupingid = (isset($this->cm->groupingid) && $this->cm->groupingid) ? $this->cm->groupingid : 0;
     $usergroups = groups_get_user_groups($this->courseid, $userid);
     if ($groupingid) // activity restricted to a grouping: only groups of that grouping count
-      return !empty($usergroups[$groupingid]) ? $usergroups[$groupingid] : array();
-    return isset($usergroups[0]) ? $usergroups[0] : array();
+      $groupids = !empty($usergroups[$groupingid]) ? $usergroups[$groupingid] : array();
+    else
+      $groupids = isset($usergroups[0]) ? $usergroups[0] : array();
+
+    if ($mode == self::MODE_SCRIPT && count($groupids) > 1) {
+      $groupids = array_map('intval', array_values($groupids));
+      sort($groupids, SORT_NUMERIC);
+      return array($groupids[0]);
+      }
+    return $groupids;
     }
 
-  /// Userids that must share the same submission as $userid (array($userid) alone when not a group activity).
-  public function member_ids ($userid) {
+  /// Scripted collaboration: id of the student's group (pair) in this activity, 0 = no group.
+  public function scripted_groupid ($userid) {
+    if ($this->mode() != self::MODE_SCRIPT)
+      return 0;
+    $groupids = $this->user_groupids($userid);
+    return $groupids ? (int) reset($groupids) : 0;
+    }
+
+  /// Userids of the student's group in this activity, the student included (array($userid) alone when the activity is
+  //  individual or the student has no group). Both group modes.
+  public function group_member_ids ($userid) {
     $groupids = $this->user_groupids($userid);
     if (empty($groupids))
       return array($userid);
@@ -95,6 +162,19 @@ class group_collab {
     if (empty($members))
       return array($userid);
     return array_values($members);
+    }
+
+  /// Group size logged for the research (1 = individual condition, or a student without group / alone in the group).
+  public function group_size ($userid) {
+    return count($this->group_member_ids($userid));
+    }
+
+  /// Userids that must share the same submission as $userid: the group in a shared-submission activity; otherwise
+  //  (individual activity, scripted collaboration) array($userid) alone - so nothing is replicated.
+  public function member_ids ($userid) {
+    if ($this->mode() != self::MODE_SHARED)
+      return array($userid);
+    return $this->group_member_ids($userid);
     }
 
   /// Names of the groups of $userid that count for this iAssign instance.
@@ -264,7 +344,7 @@ class group_collab {
     return $DB->insert_record('iassign_session', (object) array(
       'iassign_statementid' => $statementid,
       'userid'              => $userid,
-      'groupsize'           => count($this->member_ids($userid)),
+      'groupsize'           => $this->group_size($userid), // also the pair in scripted collaboration (not only shared submissions)
       'timestart'           => $timenow,
       'timeend'             => $timenow,
       'activeseconds'       => 0

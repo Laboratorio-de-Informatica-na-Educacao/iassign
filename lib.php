@@ -144,6 +144,7 @@ function iassign_add_instance ($data, $mform) {
 
   $cmid = $data->coursemodule;
 
+  iassign_apply_group_mode($data);
   $iassignid = $DB->insert_record("iassign", $data);
   $data->id = $iassignid;
 
@@ -222,6 +223,7 @@ function iassign_update_instance ($data, $mform) {
   $data->id = $data->instance;
   $cmid = $data->coursemodule;
 
+  iassign_apply_group_mode($data);
   $DB->update_record("iassign", $data);
 
   $context = context_module::instance($cmid);
@@ -233,6 +235,20 @@ function iassign_update_instance ($data, $mform) {
   // log event -----------------------------------------------------
 
   return true;
+  }
+
+
+/// Group work of the settings form (mod_form.php): the form field 'group_mode' becomes the database fields
+//  {iassign}.group_submission (1 = one submission shared by the group) and {iassign}.collab_script (1 = scripted collaboration).
+//  Without 'group_mode' (callers other than the form) nothing changes. "Require a message" depends on the message channel.
+function iassign_apply_group_mode ($data) {
+  if (isset($data->group_mode)) {
+    $mode = (int) $data->group_mode;
+    $data->group_submission = ($mode == \mod_iassign\group_collab::MODE_SHARED) ? 1 : 0;
+    $data->collab_script = ($mode == \mod_iassign\group_collab::MODE_SCRIPT) ? 1 : 0;
+    }
+  if (isset($data->collab_messages) && empty($data->collab_messages))
+    $data->collab_require_message = 0;
   }
 
 
@@ -301,6 +317,7 @@ function iassign_delete_instance ($id) {
       $DB->delete_records("iassign_submission_state", array("iassign_statementid" => $iassign_statement->id));
       $DB->delete_records("iassign_group_presence", array("iassign_statementid" => $iassign_statement->id));
       $DB->delete_records("iassign_session", array("iassign_statementid" => $iassign_statement->id));
+      $DB->delete_records("iassign_group_message", array("iassign_statementid" => $iassign_statement->id)); // pair messages
       }
     $DB->delete_records("iassign_statement", array("iassignid" => $iassign->id));
     }

@@ -790,17 +790,20 @@ class iassign {
 
     // 'student' / 'exercise' also clear the saved states ("Save current state" drafts / version history): otherwise, after
     // clearing the submissions (e.g. between a pilot and the real study), students would reopen the activity on old drafts.
+    // The pair messages (scripted collaboration) go too: old messages would count for "message before submitting".
     if ($type == 'individual') {
       $DB->delete_records('iassign_allsubmissions', array('id' => $item));
     } elseif ($type == 'student') {
       $DB->delete_records('iassign_allsubmissions', array('userid' => $item, 'iassign_statementid' => $exercise));
       $DB->delete_records('iassign_submission_state', array('userid' => $item, 'iassign_statementid' => $exercise));
       $DB->delete_records('iassign_session', array('userid' => $item, 'iassign_statementid' => $exercise));
+      $DB->delete_records('iassign_group_message', array('userid' => $item, 'iassign_statementid' => $exercise));
     } elseif ($type == 'exercise') {
       $DB->delete_records('iassign_allsubmissions', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_submission_state', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_group_presence', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_session', array('iassign_statementid' => $item));
+      $DB->delete_records('iassign_group_message', array('iassign_statementid' => $item));
       }
     }
 
@@ -2194,9 +2197,10 @@ silva1OriginalData () {
     // Insert new entry to {iassign_statement} or update it
     if ($this->write_solution == 1) {
       $timenow = time();
-      // Research: submission events carry the activity and the group size (1 = individual condition)
+      // Research: submission events carry the activity, the group size (1 = individual condition) and the group mode
       $event_other = array('iassign_statementid' => (int) $this->activity->get_activity()->id,
-                           'groupsize' => count($this->iassign_group_members($this->userid_iassign)));
+                           'groupsize' => $this->group_collab()->group_size($this->userid_iassign),
+                           'groupmode' => $this->group_collab()->mode());
 
       // New record to table {iassign_submission}
       if (!$iassign_submission) {
@@ -3123,7 +3127,8 @@ silva1OriginalData () {
 
   /// Group submission support (see version.php: "one submission shared by all members of the student's group").
   //  Returns the list of userids that must share the same submission as $userid in this iAssign instance.
-  //  When group submission is disabled, or the student belongs to no group, returns array($userid).
+  //  When group submission is disabled (individual activity or scripted collaboration), or the student belongs to no
+  //  group, returns array($userid).
   //  The logic is in classes/group_collab.php (also used by the AJAX endpoint group_ajax.php).
   function iassign_group_members ($userid) {
     return $this->group_collab()->member_ids($userid);
@@ -3856,6 +3861,10 @@ JS;
   //  or the student has no group.
   function iassign_sync_group_submission ($iassign_statementid, $sourceuserid) {
     global $DB;
+
+    // Scripted collaboration: each member keeps their own solution and grade - never replicate
+    if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT)
+      return;
 
     $members = $this->iassign_group_members($sourceuserid);
     if (count($members) < 2)
@@ -6800,10 +6809,11 @@ class activity {
       $fs->delete_area_files($iassign->context->id, 'mod_iassign', 'exercise', $this->activity->id);
 
       $this->delete_calendar($this->activity->id);
-      // Drafts / version history and group presence of this activity (they would be orphans otherwise)
+      // Drafts / version history, group presence and pair messages of this activity (they would be orphans otherwise)
       $DB->delete_records('iassign_submission_state', array('iassign_statementid' => $this->activity->id));
       $DB->delete_records('iassign_group_presence', array('iassign_statementid' => $this->activity->id));
       $DB->delete_records('iassign_session', array('iassign_statementid' => $this->activity->id));
+      $DB->delete_records('iassign_group_message', array('iassign_statementid' => $this->activity->id));
       $delete_iassign_current = $DB->delete_records('iassign_statement', array('id' => $this->activity->id));
       iassign::update_grade_iassign($this->activity->iassignid);
 

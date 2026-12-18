@@ -380,8 +380,19 @@ $string['helppreventlate']                = 'Allow late submission?';
 $string['helppreventlate_help']           = '<p>If this option is active the student can submit the assignment solution even after the deadline has closed.</p>';
 $string['helpgroup_submission']           = 'Group submission';
 $string['helpgroup_submission_help']      = '<p>If enabled, a submission made by any member of a group is shared with all members of that group: the answer, status and grade are copied to every member. This also applies to the "Save current state" button (for iLM that support it, such as iVProg): when a member saves their in-progress work, every teammate resumes from that same, most recent state. Students must belong to a course group (restricted to this activity\'s grouping, if one is set).</p>';
-$string['group_submission_header']        = 'Group submission';
+$string['group_submission_header']        = 'Group work';
 $string['group_submission']               = 'Share one submission per group';
+// Group mode of the iAssign settings (mod_form.php): individual / shared submission / scripted collaboration
+$string['group_mode']                     = 'Group mode';
+$string['group_mode_help']                = '<p><strong>Individual</strong>: each student works alone.</p><p><strong>One submission shared by the group</strong>: a submission made by any member of a group is shared with all members of that group: the answer, status and grade are copied to every member, and the saved state ("Save current state") is shared too.</p><p><strong>Scripted collaboration</strong>: each member saves and submits their own solution and gets their own grade. After their first attempt (saving a version with content or submitting), the group panel shows the newest version of each teammate, read only, beside the student\'s screen. The panel also has a message channel of the group, with sentence starters, and it can require a message before submitting. The groups (pairs) are the ones of the grouping set in "Common module settings &gt; Grouping".</p><p>A student without a group, or alone in the group, works as in an individual activity.</p>';
+$string['group_mode_individual']          = 'Individual (no group work)';
+$string['group_mode_shared']              = 'One submission shared by the group';
+$string['group_mode_script']              = 'Scripted collaboration';
+$string['collab_messages']                = 'Pair message channel';
+$string['collab_messages_help']           = '<p>Scripted collaboration: shows, inside the group panel, a message channel of the group for this activity, with sentence starters. If disabled, the group talks through the Moodle group conversation (the panel shows a link to it, when the group conversation exists), and no message is required before submitting.</p>';
+$string['collab_require_message']         = 'Require a message before submitting';
+$string['collab_require_message_help']    = '<p>Scripted collaboration: when a teammate already has a version, the student can only submit after sending at least one message in this activity after that version came to exist. If no teammate has a version yet, the submission is allowed (and this is recorded). Depends on the pair message channel.</p>';
+$string['collab_script_grouping_required'] = 'Scripted collaboration needs a grouping: in "Common module settings > Grouping", choose the grouping with the pairs (groups) of this class.';
 $string['ilm_incomplete_program']         = 'Your program has an incomplete command (for example, an empty expression). Complete or remove it before saving or submitting.';
 // Group collaboration panel (locallib.php!iassign_group_panel())
 $string['group_panel_title']              = 'Your group';

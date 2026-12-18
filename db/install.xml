@@ -61,7 +61,10 @@
         <FIELD NAME="preventlate"    TYPE="int"  LENGTH="2"      NOTNULL="false"  UNSIGNED="true"  DEFAULT="1"   SEQUENCE="false" ENUM="false" COMMENT="Allow sending late? 0 - no / 1 - yes"                                               PREVIOUS="timedue"        NEXT="test"/>
         <FIELD NAME="test"           TYPE="int"  LENGTH="1"      NOTNULL="false"  UNSIGNED="true"  DEFAULT="0"   SEQUENCE="false" ENUM="false" COMMENT="Activity to release test after closing time? 0 - no / 1 - yes"                      PREVIOUS="preventlate"    NEXT="max_experiment"/>
         <FIELD NAME="max_experiment" TYPE="int"  LENGTH="10"     NOTNULL="true"   UNSIGNED="true"  DEFAULT="0"   SEQUENCE="false" ENUM="false" COMMENT="Maximum number of attempts. 0 - unlimited"                                          PREVIOUS="test"           NEXT="group_submission"/>
-        <FIELD NAME="group_submission" TYPE="int" LENGTH="1"     NOTNULL="true"   UNSIGNED="true"  DEFAULT="0"   SEQUENCE="false" ENUM="false" COMMENT="Group submission: one submission shared by all members of the student's group. 0 - no / 1 - yes" PREVIOUS="max_experiment"/>
+        <FIELD NAME="group_submission" TYPE="int" LENGTH="1"     NOTNULL="true"   UNSIGNED="true"  DEFAULT="0"   SEQUENCE="false" ENUM="false" COMMENT="Group submission: one submission shared by all members of the student's group. 0 - no / 1 - yes" PREVIOUS="max_experiment" NEXT="collab_script"/>
+        <FIELD NAME="collab_script" TYPE="int"  LENGTH="1"       NOTNULL="true"   UNSIGNED="true"  DEFAULT="0"   SEQUENCE="false" ENUM="false" COMMENT="Scripted collaboration: individual solution and grade, teammate's version after the first attempt, pair messages. 0 - no / 1 - yes" PREVIOUS="group_submission" NEXT="collab_messages"/>
+        <FIELD NAME="collab_messages" TYPE="int" LENGTH="1"      NOTNULL="true"   UNSIGNED="true"  DEFAULT="1"   SEQUENCE="false" ENUM="false" COMMENT="Scripted collaboration: pair message channel inside the group panel. 0 - no (the pair uses Moodle group messaging) / 1 - yes" PREVIOUS="collab_script" NEXT="collab_require_message"/>
+        <FIELD NAME="collab_require_message" TYPE="int" LENGTH="1" NOTNULL="true" UNSIGNED="true"  DEFAULT="1"   SEQUENCE="false" ENUM="false" COMMENT="Scripted collaboration: when a teammate already has a version, require a message before submitting. 0 - no / 1 - yes" PREVIOUS="collab_messages"/>
       </FIELDS>
       <KEYS>
         <KEY   NAME="primary" TYPE="primary" FIELDS="id" />
@@ -201,7 +204,8 @@
         <FIELD NAME="userid"              TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id of student who saved this state"                                       PREVIOUS="iassign_statementid" NEXT="timecreated"/>
         <FIELD NAME="timecreated"         TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="Moment the state was saved"                                                PREVIOUS="userid"              NEXT="answer"/>
         <FIELD NAME="answer"              TYPE="text" LENGTH="big" NOTNULL="true"                              SEQUENCE="false"  ENUM="false" COMMENT="String with the (not yet submitted) content of the activity at this moment"  PREVIOUS="timecreated"         NEXT="authorid"/>
-        <FIELD NAME="authorid"            TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id of the student who actually clicked 'Save' (in group activities the row is replicated to every member; 0 = unknown/legacy)" PREVIOUS="answer"/>
+        <FIELD NAME="authorid"            TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id of the student who actually clicked 'Save' (in group activities the row is replicated to every member; 0 = unknown/legacy)" PREVIOUS="answer" NEXT="hascontent"/>
+        <FIELD NAME="hascontent"          TYPE="int"  LENGTH="1"   NOTNULL="true" UNSIGNED="true"  DEFAULT="1" SEQUENCE="false"  ENUM="false" COMMENT="Scripted collaboration: 1 = the answer differs from what the iLM returned right after loading, 0 = unchanged (1 for legacy rows and other modes)" PREVIOUS="authorid"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary"      TYPE="primary" FIELDS="id" NEXT="iassign_statementid"/>
@@ -226,7 +230,7 @@
         <INDEX NAME="statementuserid" UNIQUE="true" FIELDS="iassign_statementid, userid"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="iassign_session" COMMENT="Research instrumentation: work sessions of each student in each activity (both individual and group conditions), built from the heartbeat sent while the activity is open and visible" PREVIOUS="iassign_group_presence">
+    <TABLE NAME="iassign_session" COMMENT="Research instrumentation: work sessions of each student in each activity (both individual and group conditions), built from the heartbeat sent while the activity is open and visible" PREVIOUS="iassign_group_presence" NEXT="iassign_group_message">
       <FIELDS>
         <FIELD NAME="id"                  TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"              SEQUENCE="true"   ENUM="false" COMMENT="Primary key of table"                                            NEXT="iassign_statementid"/>
         <FIELD NAME="iassign_statementid" TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id interactive activity"                                         PREVIOUS="id"                  NEXT="userid"/>
@@ -242,6 +246,25 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="statementuserid" UNIQUE="false" FIELDS="iassign_statementid, userid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="iassign_group_message" COMMENT="Scripted collaboration: messages exchanged by the members of a group (pair) inside the group panel of one activity. Not the teacher-student conversation ({iassign_submission_comment})" PREVIOUS="iassign_session">
+      <FIELDS>
+        <FIELD NAME="id"                  TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"              SEQUENCE="true"   ENUM="false" COMMENT="Primary key of table"                                                  NEXT="iassign_statementid"/>
+        <FIELD NAME="iassign_statementid" TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id interactive activity"                                               PREVIOUS="id"                  NEXT="groupid"/>
+        <FIELD NAME="groupid"             TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="Moodle group ({groups}.id) of the pair the message belongs to"         PREVIOUS="iassign_statementid" NEXT="userid"/>
+        <FIELD NAME="userid"              TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="id of the student who wrote the message"                               PREVIOUS="groupid"             NEXT="message"/>
+        <FIELD NAME="message"             TYPE="text"              NOTNULL="true"                              SEQUENCE="false"  ENUM="false" COMMENT="Plain text of the message (never HTML)"                                PREVIOUS="userid"              NEXT="starter"/>
+        <FIELD NAME="starter"             TYPE="char" LENGTH="30"  NOTNULL="true"                              SEQUENCE="false"  ENUM="false" COMMENT="Sentence starter used (key of the string group_starter_*), empty = none" PREVIOUS="message"         NEXT="timecreated"/>
+        <FIELD NAME="timecreated"         TYPE="int"  LENGTH="10"  NOTNULL="true" UNSIGNED="true"  DEFAULT="0" SEQUENCE="false"  ENUM="false" COMMENT="Moment the message was sent"                                           PREVIOUS="starter"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary"      TYPE="primary" FIELDS="id" NEXT="iassign_statementid"/>
+        <KEY NAME="iassign_statementid" TYPE="foreign" FIELDS="iassign_statementid" REFTABLE="iassign_statement" REFFIELDS="id" PREVIOUS="primary"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="statementgroup" UNIQUE="false" FIELDS="iassign_statementid, groupid"/>
+        <INDEX NAME="userid"         UNIQUE="false" FIELDS="userid"/>
       </INDEXES>
     </TABLE>
   </TABLES>

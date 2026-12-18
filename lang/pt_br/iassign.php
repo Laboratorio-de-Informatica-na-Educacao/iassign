@@ -379,8 +379,19 @@ $string['helppreventlate']                = 'Permitir envio atrasado?';
 $string['helppreventlate_help']           = '<p>Se esta opção estiver ativa o aluno poderá enviar a solução da atividade mesmo depois do prazo de entrega ter encerrado.</p>';
 $string['helpgroup_submission']           = 'Envio em grupo';
 $string['helpgroup_submission_help']      = '<p>Se ativado, o envio feito por qualquer integrante de um grupo é compartilhado com todos os integrantes daquele grupo: a resposta, o status e a nota são copiados para cada integrante. Isso também vale para o botão "Salvar estado atual" (nos iMA que o suportam, como o iVProg): quando um integrante salva o que já fez, todos os colegas de equipe passam a retomar a partir desse mesmo estado, o mais recente. Os alunos precisam pertencer a um grupo do curso (restrito ao agrupamento desta atividade, se houver um definido).</p>';
-$string['group_submission_header']        = 'Envio em grupo';
+$string['group_submission_header']        = 'Trabalho em grupo';
 $string['group_submission']               = 'Compartilhar um envio por grupo';
+// Modo de trabalho em grupo nas configurações do iTarefa (mod_form.php): individual / envio compartilhado / colaboração com roteiro
+$string['group_mode']                     = 'Modo de trabalho em grupo';
+$string['group_mode_help']                = '<p><strong>Individual</strong>: cada estudante trabalha sozinho.</p><p><strong>Envio compartilhado pelo grupo</strong>: o envio feito por qualquer integrante de um grupo vale para todos os integrantes: a resposta, o status e a nota são copiados para cada um, e o estado salvo ("Salvar estado atual") também é compartilhado.</p><p><strong>Colaboração com roteiro</strong>: cada integrante salva e envia a própria solução e recebe a própria nota. Depois da primeira tentativa (salvar uma versão com conteúdo ou enviar), o painel do grupo mostra a versão mais recente de cada colega, somente para leitura, ao lado da tela do estudante. O painel também tem um canal de mensagens do grupo, com inícios de frase, e pode exigir uma mensagem antes do envio. Os grupos (duplas) são os do agrupamento escolhido em "Configurações comuns de módulos &gt; Agrupamento".</p><p>Estudante sem grupo, ou sozinho no grupo, trabalha como numa atividade individual.</p>';
+$string['group_mode_individual']          = 'Individual (sem trabalho em grupo)';
+$string['group_mode_shared']              = 'Envio compartilhado pelo grupo';
+$string['group_mode_script']              = 'Colaboração com roteiro';
+$string['collab_messages']                = 'Canal de mensagens da dupla';
+$string['collab_messages_help']           = '<p>Colaboração com roteiro: mostra, dentro do painel do grupo, um canal de mensagens do grupo nesta atividade, com inícios de frase. Se desligado, o grupo conversa pela conversa de grupo do Moodle (o painel mostra o link para ela, quando a conversa do grupo existir) e nenhuma mensagem é exigida antes do envio.</p>';
+$string['collab_require_message']         = 'Exigir mensagem antes do envio';
+$string['collab_require_message_help']    = '<p>Colaboração com roteiro: quando algum colega já tiver uma versão, o estudante só pode enviar depois de mandar ao menos uma mensagem nesta atividade, depois que essa versão passou a existir. Se nenhum colega tiver versão, o envio fica liberado (e isso fica registrado). Depende do canal de mensagens da dupla.</p>';
+$string['collab_script_grouping_required'] = 'A colaboração com roteiro precisa de um agrupamento: em "Configurações comuns de módulos > Agrupamento", escolha o agrupamento com as duplas (grupos) desta turma.';
 $string['ilm_incomplete_program']         = 'Seu programa tem um comando incompleto (por exemplo, uma expressão vazia). Complete ou remova esse comando antes de salvar ou enviar.';
 // Painel de colaboração em grupo (locallib.php!iassign_group_panel())
 $string['group_panel_title']              = 'Seu grupo';

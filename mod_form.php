@@ -146,10 +146,32 @@ class mod_iassign_mod_form extends moodleform_mod {
     //$this->standard_groups_elements();//F
     //$this->standard_grouping_elements();//F
 
+    // Group work (see classes/group_collab.php). 'group_mode' only exists in the form: iassign_apply_group_mode() (lib.php)
+    // maps it to {iassign}.group_submission (one submission shared by the group) and {iassign}.collab_script (scripted
+    // collaboration, see classes/collab_script.php), and data_preprocessing() maps them back when editing.
     $mform->addElement('header', 'group_submission_header', get_string('group_submission_header', 'iassign'));
-    $mform->addElement('selectyesno', 'group_submission', get_string('group_submission', 'iassign'));
-    $mform->setDefault('group_submission', 0); 
-    $mform->addHelpButton('group_submission', 'helpgroup_submission', 'iassign');
+    $group_modes = array(
+      \mod_iassign\group_collab::MODE_INDIVIDUAL => get_string('group_mode_individual', 'iassign'),
+      \mod_iassign\group_collab::MODE_SHARED     => get_string('group_mode_shared', 'iassign'),
+      \mod_iassign\group_collab::MODE_SCRIPT     => get_string('group_mode_script', 'iassign'));
+    $mform->addElement('select', 'group_mode', get_string('group_mode', 'iassign'), $group_modes);
+    $mform->setDefault('group_mode', \mod_iassign\group_collab::MODE_INDIVIDUAL);
+    $mform->addHelpButton('group_mode', 'group_mode', 'iassign');
+
+    // Scripted collaboration options ("plan B": without the channel, the pair talks through the Moodle group conversation)
+    $mform->addElement('advcheckbox', 'collab_messages', get_string('collab_messages', 'iassign'));
+    $mform->setDefault('collab_messages', 1);
+    $mform->addHelpButton('collab_messages', 'collab_messages', 'iassign');
+    $mform->addElement('advcheckbox', 'collab_require_message', get_string('collab_require_message', 'iassign'));
+    $mform->setDefault('collab_require_message', 1);
+    $mform->addHelpButton('collab_require_message', 'collab_require_message', 'iassign');
+    foreach (array('collab_messages', 'collab_require_message') as $element) {
+      if (method_exists($mform, 'hideIf')) // Moodle 3.4+
+        $mform->hideIf($element, 'group_mode', 'neq', \mod_iassign\group_collab::MODE_SCRIPT);
+      else
+        $mform->disabledIf($element, 'group_mode', 'neq', \mod_iassign\group_collab::MODE_SCRIPT);
+      }
+    $mform->disabledIf('collab_require_message', 'collab_messages', 'notchecked'); // the second depends on the first
 
 
     $this->standard_coursemodule_elements();
@@ -167,6 +189,22 @@ class mod_iassign_mod_form extends moodleform_mod {
       $ia_uc = explode('&lt;ia_uc&gt;', $default_values['name']);
       $default_values['name'] = $ia_uc[0];
       }
+
+    // Editing: the form field 'group_mode' comes from {iassign}.collab_script / {iassign}.group_submission
+    if (array_key_exists('group_submission', $default_values) || array_key_exists('collab_script', $default_values))
+      $default_values['group_mode'] = \mod_iassign\group_collab::mode_of((object) $default_values);
+    }
+
+
+  /// Scripted collaboration: the pairs are the groups of the activity's grouping. Without a grouping every group of the
+  //  student would count (e.g. a whole class kept as a Moodle group, besides the pair), so a grouping is required.
+  function validation ($data, $files) {
+    $errors = parent::validation($data, $files);
+    if (isset($data['group_mode']) && $data['group_mode'] == \mod_iassign\group_collab::MODE_SCRIPT && empty($data['groupingid'])) {
+      $element = $this->_form->elementExists('groupingid') ? 'groupingid' : 'group_mode';
+      $errors[$element] = get_string('collab_script_grouping_required', 'iassign');
+      }
+    return $errors;
     }
 
 
