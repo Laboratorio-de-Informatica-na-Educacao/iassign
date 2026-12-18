@@ -13,10 +13,14 @@
  * submission with content) for submissions - the submission row is overwritten on every submission. Once the student has
  * a version with content, every later save/submission counts as with content (effective_hascontent()).
  *
+ *  - the pair messages ({iassign_group_message}, {iassign}.collab_messages): a message channel per activity and group,
+ *    with sentence starters (language strings group_starter_*), also only after the student's first attempt. With the
+ *    channel off ("plano B"), the panel links the Moodle group conversation, when it exists.
+ *
  * A student without a group, or alone in the group, works as in an individual activity (group_collab::group_status()).
  *
- * Used by classes/group_collab.php (save_state()), group_ajax.php (status, peerversionraw) and locallib.php (get_answer(),
- * the group panel).
+ * Used by classes/group_collab.php (save_state()), group_ajax.php (status, peerversionraw, message), locallib.php
+ * (get_answer(), the group panel) and group_messages.php (the teacher's view of the messages of all pairs).
  *
  * @package   mod_iassign
  * @copyright iMath (http://www.matematica.br) and LInE (http://line.ime.usp.br) - Computer Science Dep. of IME-USP (Brazil)
@@ -28,6 +32,19 @@ namespace mod_iassign;
 defined('MOODLE_INTERNAL') || die();
 
 class collab_script {
+
+  /** Longest pair message, in characters. */
+  const MESSAGE_MAXLENGTH = 1000;
+  /** How many messages the panel loads at most (the newest ones). */
+  const MESSAGES_LIMIT = 300;
+  /** Sentence starters of the pair messages: key (stored in {iassign_group_message}.starter) => language string. */
+  const STARTERS = array(
+    'explain'       => 'group_starter_explain',
+    'notunderstood' => 'group_starter_notunderstood',
+    'maybewrong'    => 'group_starter_maybewrong',
+    'askwhy'        => 'group_starter_askwhy',
+    'agree'         => 'group_starter_agree'
+    );
 
   /** @var group_collab group helper of the iAssign instance */
   protected $collab;
@@ -164,7 +181,9 @@ class collab_script {
 
   /// Data of the group panel (first render and group_ajax.php?action=status): members with presence, whether the
   //  student is unlocked, and each teammate - 'hasversion' always, the version (who/when/source) only after unlocking.
-  public function status ($statementid, $userid) {
+  //  After unlocking also the pair messages newer than message id $msgafter ('messages', see message_info()) or, with
+  //  the channel off, the link to the Moodle group conversation ('conversationurl', '' = none).
+  public function status ($statementid, $userid, $msgafter = 0) {
     $unlocked = $this->is_unlocked($statementid, $userid);
     $peers = array();
     foreach (group_collab::users_by_id($this->peer_ids($userid)) as $peer) {
@@ -177,12 +196,184 @@ class collab_script {
         );
       }
 
+    $channel = $this->messages_enabled();
     return array(
-      'members'  => $this->collab->members_info($statementid, $this->collab->group_member_ids($userid)),
-      'groups'   => $this->collab->group_names($userid),
-      'unlocked' => $unlocked,
-      'peers'    => $peers
+      'members'         => $this->collab->members_info($statementid, $this->collab->group_member_ids($userid)),
+      'groups'          => $this->collab->group_names($userid),
+      'unlocked'        => $unlocked,
+      'peers'           => $peers,
+      'messages'        => ($unlocked && $channel) ? $this->group_messages($statementid, $userid, $msgafter) : array(),
+      'conversationurl' => ($unlocked && !$channel) ? $this->group_conversation_url($userid) : ''
       );
+    }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Pair messages
+
+  /// The pair message channel is on in this activity ({iassign}.collab_messages; on when the field is missing).
+  public function messages_enabled () {
+    $iassign = $this->collab->iassign();
+    return !isset($iassign->collab_messages) || !empty($iassign->collab_messages);
+    }
+
+  /// Why the student can not read/send pair messages now: '' = they can; 'disabled' (channel off), 'nogroup' (no
+  //  teammate) or 'locked' (before the first attempt - the messages open together with the teammates' versions).
+  public function messages_closed_reason ($statementid, $userid) {
+    if (!$this->messages_enabled())
+      return 'disabled';
+    if (!$this->peer_ids($userid))
+      return 'nogroup';
+    if (!$this->is_unlocked($statementid, $userid))
+      return 'locked';
+    return '';
+    }
+
+  /// The sentence starters: key => text of the button (language string; "…" marks where the student goes on writing).
+  public static function starters () {
+    $starters = array();
+    foreach (self::STARTERS as $key => $string)
+      $starters[$key] = get_string($string, 'iassign');
+    return $starters;
+    }
+
+  /// The part of a starter before its "…" (or "...") - what must still be in a message for the starter to count as used.
+  public static function starter_prefix ($text) {
+    foreach (array('…', '...') as $mark) {
+      $pos = \core_text::strpos($text, $mark);
+      if ($pos !== false)
+        return trim(\core_text::substr($text, 0, $pos));
+      }
+    return trim($text);
+    }
+
+  /// Stores a message of the student ($userid = the current user) to their group in this activity.
+  //  $text: as typed (plain text, stored as is - never HTML; see message_info() for the output).
+  //  $starter: key of the sentence starter the student used (the first one clicked whose text is still in the message),
+  //  '' = none; kept only when it is a known starter and its text really is in the message.
+  //  @return array reply for group_ajax.php: status 'OK' with 'message' (see message_info()), or 'ERROR' with 'error' =
+  //          'disabled', 'nogroup', 'locked', 'empty' or 'toolong'
+  public function post_message ($statementid, $userid, $text, $starter = '') {
+    global $DB;
+
+    $reason = $this->messages_closed_reason($statementid, $userid);
+    if ($reason)
+      return array('status' => 'ERROR', 'error' => $reason);
+
+    $text = str_replace(array("\r\n", "\r"), "\n", (string) $text);
+    $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text); // control characters (keeps tab and new line)
+    if ($clean !== null)
+      $text = $clean;
+    $text = trim($text);
+    if ($text === '')
+      return array('status' => 'ERROR', 'error' => 'empty');
+    if (\core_text::strlen($text) > self::MESSAGE_MAXLENGTH)
+      return array('status' => 'ERROR', 'error' => 'toolong');
+
+    $starters = self::starters();
+    $starter = (string) $starter;
+    if (!isset($starters[$starter]) || \core_text::strpos(\core_text::strtolower($text),
+          \core_text::strtolower(self::starter_prefix($starters[$starter]))) === false)
+      $starter = '';
+
+    $message = (object) array(
+      'iassign_statementid' => (int) $statementid,
+      'groupid'             => $this->collab->scripted_groupid($userid),
+      'userid'              => (int) $userid,
+      'message'             => $text,
+      'starter'             => $starter,
+      'timecreated'         => time()
+      );
+    $message->id = $DB->insert_record('iassign_group_message', $message);
+
+    $this->collab->trigger_event('group_message_sent', $statementid, $message->id, array(
+      'starter' => $starter,
+      'length'  => \core_text::strlen($text),
+      'groupid' => (int) $message->groupid));
+
+    $names = array();
+    foreach (group_collab::users_by_id(array($userid)) as $user)
+      $names[$user->id] = fullname($user);
+    return array('status' => 'OK', 'message' => $this->message_info($message, $names));
+    }
+
+  /// The pair messages of the student's group in this activity with id > $afterid (oldest first, at most the newest
+  //  MESSAGES_LIMIT) - empty when the student can not read them (see messages_closed_reason()).
+  public function messages ($statementid, $userid, $afterid = 0) {
+    if ($this->messages_closed_reason($statementid, $userid))
+      return array();
+    return $this->group_messages($statementid, $userid, $afterid);
+    }
+
+  /// messages() without the checks (the caller already did them).
+  protected function group_messages ($statementid, $userid, $afterid) {
+    $groupid = $this->collab->scripted_groupid($userid);
+    if (!$groupid)
+      return array();
+    return $this->messages_info(self::message_rows($statementid, $groupid, $afterid, self::MESSAGES_LIMIT));
+    }
+
+  /// {iassign_group_message} rows of one activity (and one group, $groupid > 0) with id > $afterid, oldest first;
+  //  $limit > 0: only the newest $limit.
+  public static function message_rows ($statementid, $groupid = 0, $afterid = 0, $limit = 0) {
+    global $DB;
+    $where = 'iassign_statementid = :statementid AND id > :afterid';
+    $params = array('statementid' => $statementid, 'afterid' => (int) $afterid);
+    if ($groupid) {
+      $where .= ' AND groupid = :groupid';
+      $params['groupid'] = $groupid;
+      }
+    $rows = $DB->get_records_select('iassign_group_message', $where, $params, 'id DESC', '*', 0, max(0, (int) $limit));
+    return array_reverse(array_values($rows));
+    }
+
+  /// message_info() of several rows (author names resolved at once).
+  public function messages_info ($rows) {
+    $userids = array();
+    foreach ($rows as $row)
+      $userids[$row->userid] = (int) $row->userid;
+    $names = array();
+    foreach (group_collab::users_by_id(array_values($userids)) as $user)
+      $names[$user->id] = fullname($user);
+    $list = array();
+    foreach ($rows as $row)
+      $list[] = $this->message_info($row, $names);
+    return $list;
+    }
+
+  /// One message for the panel: 'html' is the text escaped by Moodle (format_text() of plain text, no filters); the
+  //  author's name is plain text (the panel inserts it as text).
+  protected function message_info ($message, $names) {
+    global $USER;
+    return array(
+      'id'      => (int) $message->id,
+      'userid'  => (int) $message->userid,
+      'author'  => isset($names[$message->userid]) ? $names[$message->userid] : '',
+      'mine'    => ($message->userid == $USER->id),
+      'html'    => self::format_message($message->message, \context_module::instance($this->collab->cm()->id)),
+      'starter' => (string) $message->starter,
+      'time'    => (int) $message->timecreated,
+      'timestr' => group_collab::time_str($message->timecreated)
+      );
+    }
+
+  /// The text of a message as safe HTML: plain text escaped by Moodle, line breaks kept, no filters/links.
+  public static function format_message ($text, $context) {
+    return format_text($text, FORMAT_PLAIN, array('filter' => false, 'para' => false, 'context' => $context));
+    }
+
+  /// Channel off ("plano B"): link to the Moodle conversation of the student's group, '' when there is none (messaging
+  //  disabled in the site, or group messaging not enabled for the group).
+  public function group_conversation_url ($userid) {
+    global $CFG;
+    $groupid = $this->collab->scripted_groupid($userid);
+    if (!$groupid || empty($CFG->messaging) || !class_exists('\\core_message\\api') ||
+        !method_exists('\\core_message\\api', 'get_conversation_by_area'))
+      return '';
+    $conversation = \core_message\api::get_conversation_by_area('core_group', 'groups', $groupid,
+      \context_course::instance($this->collab->courseid())->id);
+    if (!$conversation || empty($conversation->enabled))
+      return '';
+    return (new \moodle_url('/message/index.php', array('convid' => $conversation->id)))->out(false);
     }
 
   } // class collab_script

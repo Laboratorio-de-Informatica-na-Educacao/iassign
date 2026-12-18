@@ -3291,11 +3291,23 @@ JS
     foreach (array('group_accept' => 'Aceitar esta versão',
                    'group_compare_mine' => 'Sua tela - você pode continuar editando') as $key => $fallback)
       $strings[$key] = get_string_manager()->string_exists($key, 'iassign') ? get_string($key, 'iassign') : $fallback;
-    if ($mode == 'scripted')
+    $script_config = null;
+    if ($mode == 'scripted') {
       foreach (array('group_script_peer_saved', 'group_script_peer_submitted', 'group_script_peer_noversion',
                      'group_script_view_peer', 'group_script_peer_title', 'group_script_peer_readonly',
-                     'group_script_unlocked_live', 'group_script_new_version_live', 'group_history_unchanged') as $key)
+                     'group_script_unlocked_live', 'group_script_new_version_live', 'group_history_unchanged',
+                     'group_msg_you', 'group_msg_count', 'group_msg_sent', 'group_msg_error', 'group_msg_error_empty',
+                     'group_msg_error_locked', 'group_msg_error_disabled', 'group_msg_error_nogroup',
+                     'group_msg_off_link', 'group_msg_off_nolink') as $key)
         $strings[$key] = get_string($key, 'iassign');
+      $strings['group_msg_error_toolong'] = get_string('group_msg_error_toolong', 'iassign', \mod_iassign\collab_script::MESSAGE_MAXLENGTH);
+      $script = $collab->script();
+      $script_config = array(
+        'messages'  => $script->messages_enabled(), // pair message channel ({iassign}.collab_messages)
+        'maxLength' => \mod_iassign\collab_script::MESSAGE_MAXLENGTH,
+        'starters'  => $script->starters()          // key => text of the button
+        );
+      }
 
     $config = array(
       'group'     => $is_group,
@@ -3309,6 +3321,7 @@ JS
       'pollSlow'  => \mod_iassign\group_collab::POLL_SLOW_MS,
       'preview'   => $this->iassign_version_preview_config($iassign_statement),
       'data'      => $data,
+      'script'    => $script_config,
       'autosync'  => (bool) get_user_preferences(\mod_iassign\group_collab::AUTOSYNC_PREF, 1), // saved in the account, see group_ajax.php
       'str'       => $strings
       );
@@ -3327,7 +3340,7 @@ JS
       <p id="iassign-script-locked" class="small text-muted mb-0"' . (!empty($data['unlocked']) ? ' hidden' : '') . '>' .
         get_string('group_script_locked', 'iassign') . '</p>
       <ul id="iassign-script-peer-list" class="list-unstyled mb-0"></ul>
-    </section>
+    </section>' . $this->iassign_group_messages_html($script_config, !empty($data['unlocked'])) . '
     <div id="iassign-script-live" class="sr-only visually-hidden" role="status" aria-live="polite"></div>';
       }
     elseif ($mode == 'shared') {
@@ -3393,6 +3406,15 @@ JS
   .iassign-group-panel .iassign-script-peer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
     padding: .25rem 0; font-size: .875rem; }
   .iassign-version-body iframe.is-readable { pointer-events: auto; } /* a teammate\'s version: readable by keyboard/screen reader */
+  .iassign-group-panel .iassign-msg-list { list-style: none; margin: 0 0 .5rem; padding: 0; max-height: 16rem; overflow-y: auto;
+    display: flex; flex-direction: column; gap: .4rem; }
+  .iassign-group-panel .iassign-msg { max-width: 85%; padding: .35rem .6rem; border-radius: .6rem; font-size: .875rem;
+    background: var(--bs-secondary-bg, #f1f3f5); align-self: flex-start; overflow-wrap: anywhere; }
+  .iassign-group-panel .iassign-msg.is-mine { align-self: flex-end; background: var(--bs-primary-bg-subtle, #e7f1ff); }
+  .iassign-group-panel .iassign-msg-meta { font-size: .75rem; color: var(--bs-secondary-color, #6c757d); }
+  .iassign-group-panel .iassign-msg-starters { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+  .iassign-group-panel .iassign-msg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .5rem; margin-top: .35rem; }
 </style>
 <div id="iassign-group-panel" class="card mb-3 iassign-group-panel"' . ($mode == 'scripted' ? '' : ' aria-live="polite"') .
   ($start_hidden ? ' style="display: none;"' : '') . '>
@@ -3432,6 +3454,53 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
 ';
     return $html;
     } // function iassign_group_panel($iassign_statement, $base_time)
+
+
+  /// Scripted collaboration: the "messages" section of the group panel (filled by the panel JS).
+  //  - channel on: the pair messages - a log, the sentence starters and the text field - only after the student's first
+  //    attempt (before it, only the explanation of when they open);
+  //  - channel off ("plano B"): where the pair talks - the Moodle group conversation, linked after the first attempt.
+  //  @param array $script_config 'script' part of the panel config (see iassign_group_panel())
+  //  @param bool $unlocked the student already made the first attempt
+  function iassign_group_messages_html ($script_config, $unlocked) {
+    $hidden = function ($hide) { return $hide ? ' hidden' : ''; };
+    $html = '
+    <section class="iassign-script-section" aria-labelledby="iassign-msg-title">
+      <h3 class="h6 mt-3 mb-1" id="iassign-msg-title">' . get_string('group_msg_title', 'iassign') . '</h3>';
+
+    if (empty($script_config['messages'])) { // "plano B": the pair talks through the Moodle group conversation
+      return $html . '
+      <p id="iassign-msg-locked" class="small text-muted mb-0"' . $hidden($unlocked) . '>' . get_string('group_msg_off_locked', 'iassign') . '</p>
+      <div id="iassign-msg-off" class="small"' . $hidden(!$unlocked) . '>
+        <p class="mb-1">' . get_string('group_msg_off', 'iassign') . '</p>
+        <p class="mb-0" id="iassign-msg-off-link"></p>
+      </div>
+    </section>';
+      }
+
+    $starters = '';
+    foreach ($script_config['starters'] as $key => $text)
+      $starters .= '
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-starter="' . s($key) . '">' . s($text) . '</button>';
+    return $html . '
+      <p id="iassign-msg-locked" class="small text-muted mb-0"' . $hidden($unlocked) . '>' . get_string('group_msg_locked', 'iassign') . '</p>
+      <div id="iassign-msg-area"' . $hidden(!$unlocked) . '>
+        <ol id="iassign-msg-list" class="iassign-msg-list" role="log" aria-labelledby="iassign-msg-title"></ol>
+        <p id="iassign-msg-empty" class="small text-muted">' . get_string('group_msg_empty_list', 'iassign') . '</p>
+        <div class="iassign-msg-starters" role="group" aria-label="' . s(get_string('group_msg_starters', 'iassign')) . '">' . $starters . '
+        </div>
+        <label for="iassign-msg-text" class="form-label small mb-1">' . get_string('group_msg_label', 'iassign') . '</label>
+        <textarea id="iassign-msg-text" class="form-control" rows="3" maxlength="' . (int) $script_config['maxLength'] . '"
+          aria-describedby="iassign-msg-hint iassign-msg-count"></textarea>
+        <div class="iassign-msg-foot">
+          <span class="small text-muted"><span id="iassign-msg-hint">' . get_string('group_msg_hint', 'iassign') . '</span>
+            <span id="iassign-msg-count"></span></span>
+          <button type="button" class="btn btn-sm btn-primary" id="iassign-msg-send">' . get_string('group_msg_send', 'iassign') . '</button>
+        </div>
+        <div id="iassign-msg-status" class="small mt-1" role="status"></div>
+      </div>
+    </section>';
+    } // function iassign_group_messages_html($script_config, $unlocked)
 
 
   /// JavaScript of the group / versions panel (see iassign_group_panel()). Reads window.iassignGroupConfig and exposes
@@ -3896,7 +3965,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
       renderMembers(data.members);
       othersOnline = data.members.some(function (m) { return !m.me && m.online; });
     }
-    if (scripted) { renderScript(data); return; }
+    if (scripted) { renderScript(data); renderMessages(data); return; }
     renderLatest(data.latest);
     el.lastSubmission.textContent = data.submission ? fill(S.group_panel_last_submission, { value: data.submission.timestr }) : '';
   }
@@ -4011,6 +4080,163 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     el.peerList = $('iassign-script-peer-list');
   }
 
+  // ---- pair messages ({iassign}.collab_messages) - only after the first attempt, like the teammates' versions ----
+  // The list is a role="log": a teammate's new message is read by screen readers. A sentence starter goes into the field
+  // at the cursor (its "…" is where the student goes on writing); the first starter clicked whose text is still in the
+  // message is sent with it. Ctrl+Enter (Cmd+Enter) sends. Channel off ("plano B"): the Moodle group conversation link.
+  var M = (scripted && cfg.script) ? {
+    on: !!cfg.script.messages,
+    lastId: 0,      // newest message id received from the server polling ('msgafter')
+    shown: {},      // ids already in the list
+    used: [],       // starters clicked since the last message sent, in order
+    sending: false,
+    list: $('iassign-msg-list'), empty: $('iassign-msg-empty'), area: $('iassign-msg-area'),
+    locked: $('iassign-msg-locked'), text: $('iassign-msg-text'), send: $('iassign-msg-send'),
+    count: $('iassign-msg-count'), status: $('iassign-msg-status'),
+    off: $('iassign-msg-off'), offLink: $('iassign-msg-off-link')
+  } : null;
+
+  function msgStatus(text, kind) {
+    if (!M.status) return;
+    M.status.className = 'small mt-1' + (kind ? ' text-' + kind : '');
+    M.status.textContent = text || '';
+  }
+  // fromPoll: the messages came from 'status' (advances 'msgafter'); a message just sent may be older than a
+  // teammate's one not received yet, so it never advances it - each message is placed by id and shown once
+  function addMessages(list, fromPoll) {
+    if (!M.list || !list || !list.length) return;
+    var stick = M.list.scrollHeight - M.list.scrollTop - M.list.clientHeight < 40;
+    var added = false;
+    list.forEach(function (m) {
+      if (fromPoll && m.id > M.lastId) M.lastId = m.id;
+      if (M.shown[m.id]) return;
+      M.shown[m.id] = true;
+      var li = document.createElement('li');
+      li.className = 'iassign-msg' + (m.mine ? ' is-mine' : '');
+      li.setAttribute('data-id', String(m.id));
+      var meta = document.createElement('div');
+      meta.className = 'iassign-msg-meta';
+      meta.textContent = (m.mine ? S.group_msg_you : m.author) + ' · ' + m.timestr;
+      var body = document.createElement('div');
+      body.innerHTML = m.html; // escaped by the server: format_text() of plain text, see collab_script::format_message()
+      li.appendChild(meta);
+      li.appendChild(body);
+      var next = null;
+      for (var i = 0; i < M.list.children.length && !next; i++)
+        if (+M.list.children[i].getAttribute('data-id') > m.id) next = M.list.children[i];
+      M.list.insertBefore(li, next);
+      added = true;
+      if (m.mine) stick = true;
+    });
+    if (M.empty) M.empty.hidden = M.list.children.length > 0;
+    if (added && stick) M.list.scrollTop = M.list.scrollHeight;
+  }
+  function renderConversationLink(url) {
+    url = url || '';
+    if (!M.offLink || M.offLink.getAttribute('data-url') === url) return;
+    M.offLink.setAttribute('data-url', url);
+    M.offLink.textContent = '';
+    if (url) {
+      var a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';   // the activity stays open (unsaved work); the text says it opens a new tab
+      a.rel = 'noopener';
+      a.textContent = S.group_msg_off_link;
+      M.offLink.appendChild(a);
+    } else {
+      M.offLink.textContent = S.group_msg_off_nolink;
+    }
+  }
+  function renderMessages(data) {
+    if (!M) return;
+    var unlocked = !!data.unlocked;
+    if (M.locked) M.locked.hidden = unlocked;
+    if (M.on) {
+      if (M.area) M.area.hidden = !unlocked;
+      if (unlocked) addMessages(data.messages, true);
+    } else if (M.off) {
+      M.off.hidden = !unlocked;
+      if (unlocked) renderConversationLink(data.conversationurl);
+    }
+  }
+
+  // "Eu fiz assim porque…" -> before = "Eu fiz assim porque", after = "", prefix = what must stay in the message
+  function starterParts(text) {
+    var marks = ['…', '...'];
+    for (var i = 0; i < marks.length; i++) {
+      var pos = text.indexOf(marks[i]);
+      if (pos >= 0) return { before: text.slice(0, pos), after: text.slice(pos + marks[i].length), prefix: text.slice(0, pos).trim() };
+    }
+    return { before: text, after: '', prefix: text.trim() };
+  }
+  function updateCount() {
+    if (M.count && M.text) M.count.textContent = fill(S.group_msg_count, { count: M.text.value.length, max: cfg.script.maxLength });
+  }
+  function insertStarter(key) {
+    var text = cfg.script.starters[key];
+    if (!text || !M.text) return;
+    var parts = starterParts(text);
+    var ta = M.text, value = ta.value;
+    var start = ta.selectionStart || 0, end = ta.selectionEnd || 0; // kept by the field after it loses the focus
+    var lead = (start > 0 && !/\s$/.test(value.slice(0, start))) ? ' ' : '';
+    var before = lead + parts.before.replace(/\s+$/, '') + ' ';
+    var insert = before + parts.after;
+    if (value.length - (end - start) + insert.length > cfg.script.maxLength) {
+      msgStatus(S.group_msg_error_toolong, 'danger');
+      return;
+    }
+    ta.value = value.slice(0, start) + insert + value.slice(end);
+    var caret = start + before.length;
+    ta.focus();
+    ta.setSelectionRange(caret, caret);
+    if (M.used.indexOf(key) < 0) M.used.push(key);
+    msgStatus('', '');
+    updateCount();
+  }
+  // The first starter clicked whose text is still in the message ('' = none); the server checks it again
+  function usedStarter(text) {
+    var low = text.toLowerCase();
+    for (var i = 0; i < M.used.length; i++) {
+      var prefix = starterParts(cfg.script.starters[M.used[i]] || '').prefix.toLowerCase();
+      if (prefix && low.indexOf(prefix) >= 0) return M.used[i];
+    }
+    return '';
+  }
+  function sendMessage() {
+    if (!M.text || M.sending) return;
+    var text = M.text.value;
+    if (!text.trim()) { msgStatus(S.group_msg_error_empty, 'danger'); M.text.focus(); return; }
+    if (text.length > cfg.script.maxLength) { msgStatus(S.group_msg_error_toolong, 'danger'); M.text.focus(); return; }
+    M.sending = true;
+    M.send.setAttribute('aria-busy', 'true');
+    msgStatus('', '');
+    api('message', { text: text, starter: usedStarter(text) }, true).then(function (d) {
+      M.text.value = '';
+      M.used = [];
+      updateCount();
+      addMessages([d.message], false);
+      msgStatus(S.group_msg_sent, 'success');
+      M.text.focus();
+      if (typeof G.onMessageSent === 'function') G.onMessageSent(d.message);
+    }).catch(function (e) {
+      msgStatus(S['group_msg_error_' + (e && e.message)] || S.group_msg_error, 'danger');
+    }).then(function () {
+      M.sending = false;
+      M.send.removeAttribute('aria-busy');
+    });
+  }
+  if (M && M.on && M.text) {
+    Array.prototype.forEach.call(document.querySelectorAll('#iassign-msg-area [data-starter]'), function (b) {
+      b.addEventListener('click', function () { insertStarter(b.getAttribute('data-starter')); });
+    });
+    M.send.addEventListener('click', sendMessage);
+    M.text.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage(); }
+    });
+    M.text.addEventListener('input', function () { updateCount(); });
+    updateCount();
+  }
+
   // "With content": does the answer differ from the one the iLM returned right after loading? The baseline is read at
   // the student's first keyboard/mouse/touch interaction with the iLM, in the capture phase - before the iLM reacts to
   // it. Unknown (the iLM frame could not be watched, or it could not answer yet) counts as with content. The server
@@ -4062,7 +4288,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
   function poll() {
     if (busy) return;
     if (document.hidden) return; // resumed by 'visibilitychange'
-    api('status')
+    api('status', M ? { msgafter: M.lastId } : {})
       .then(function (data) {
         if (!el.alert.hidden && el.alert.getAttribute('data-kind') === 'secondary') hideAlert(); // connection is back
         failures = 0;
@@ -4390,6 +4616,14 @@ JS;
       if ($user_data) // additional security (if occurs programming errors in $url_next, $url_previous...)
         print $OUTPUT->user_picture($user_data);
       print ' ' . $user_data->firstname . ' ' . $user_data->lastname;
+      // Scripted collaboration: the messages of this student's pair in this activity (group_messages.php)
+      if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT) {
+        $url_group_messages = new moodle_url('/mod/iassign/group_messages.php', array('cmid' => $id,
+          'statementid' => $iassign_statement_activity_item->id,
+          'groupid' => $this->group_collab()->scripted_groupid($this->userid_iassign)));
+        print '<br><a href="' . $url_group_messages . '"><i class="fa fa-comments-o" aria-hidden="true"></i> ' .
+          get_string('group_messages_student', 'iassign') . '</a>';
+        }
       print '</td>' . "\n";
       print '<td width=20% align=right>' . "\n";
       print '<table width=50 cellpadding="0">';
@@ -6199,8 +6433,15 @@ JS;
           '<i class="fa fa-pie-chart" aria-hidden="true"></i> ' . get_string('graphic', 'iassign') . "</a>\n" . // Sub-menu: Graphics
           '    <div class="dropdown-divider"></div>' . "\n";
         print '<a href="' . $url_all_submissions . '" class="dropdown-item ' . ($actual_action == 'all_submissions' ? 'active' : '') . '" title="' . get_string('all_submissions_manager_help', 'iassign') . '">' .
-          '<i class="fa fa-files-o" aria-hidden="true"></i> ' . get_string('all_submissions_manager', 'iassign') . " </a>" .
-          "</div><!-- div btn-group -->\n"; // Sub-menu: Manage all submissions
+          '<i class="fa fa-files-o" aria-hidden="true"></i> ' . get_string('all_submissions_manager', 'iassign') . " </a>"; // Sub-menu: Manage all submissions
+        // Scripted collaboration: the pair messages of all groups (group_messages.php)
+        if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT &&
+            has_capability('mod/iassign:evaluateiassign', $this->context, $USER->id)) {
+          $url_group_messages = new moodle_url('/mod/iassign/group_messages.php', array('cmid' => $id));
+          print '<a href="' . $url_group_messages . '" class="dropdown-item" title="' . s(get_string('group_messages_report_help', 'iassign')) . '">' .
+            '<i class="fa fa-comments-o" aria-hidden="true"></i> ' . get_string('group_messages_report', 'iassign') . "</a>";
+          }
+        print "</div><!-- div btn-group -->\n";
       print '<a href="' . $url_stats . '" class="btn btn-outline-primary ' . ($actual_action == 'stats_student' ? 'active' : '') . '" title="' . get_string('results_help', 'iassign') . '">'.
         '<i class="fa fa-list" aria-hidden="true"></i> ' . get_string('results', 'iassign') . "</a>\n"; // Menu: Results
       print '<a href="' . $url_auto_evaluate . '" class="btn btn-outline-primary ' . ($actual_action == 'auto_evaluate' ? 'active' : '') . '" title="' . get_string('auto_evaluate_name_config_help', 'iassign') . 
