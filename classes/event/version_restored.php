@@ -1,7 +1,7 @@
 <?php
 /**
  * A student restored an old version: objectid = the new {iassign_submission_state}.id; other['fromstateid'] = the restored one.
- * See collab_event_base for the common 'other' data (iassign_statementid, groupsize).
+ * See collab_event_base for the common 'other' data (iassign_statementid, groupsize, groupmode).
  *
  * @package   mod_iassign
  * @copyright iMath (http://www.matematica.br) and LInE (http://line.ime.usp.br) - Computer Science Dep. of IME-USP (Brazil)

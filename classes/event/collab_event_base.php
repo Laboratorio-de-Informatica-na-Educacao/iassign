@@ -4,7 +4,10 @@
  *
  * All of them are triggered in the context of the iAssign course module and carry in 'other':
  *  - iassign_statementid: the activity (exercise) inside the iAssign instance
- *  - groupsize: members sharing the submission at that moment (1 = individual condition, >1 = group/collaborative condition)
+ *  - groupsize: members of the student's group at that moment (1 = individual condition, or a student without a group /
+ *    alone in the group; >1 = group/collaborative condition)
+ *  - groupmode: group mode of the iAssign (0 individual, 1 one submission shared by the group, 2 scripted collaboration),
+ *    see group_collab::MODE_* (since 3.0.18; older log rows do not have it)
  * so the standard Moodle log (Reports > Logs, logstore_standard_log) is enough to compute engagement indicators.
  *
  * @package   mod_iassign

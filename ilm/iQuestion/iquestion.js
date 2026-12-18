@@ -40,6 +40,12 @@ Formato de arquivo (JSON serializado como string). Arquivos antigos, sem
 Mantém as 3 funções obrigatórias do contrato iLM, no escopo global:
   setExerciseContent(contentStr), getAnswer(), getEvaluation()
 
+Somente leitura (iLM_PARAM_ReadOnly=true, modo aluno): mostra uma resposta salva
+sem deixar alterá-la nem verificá-la. O iAssign usa isso para mostrar uma versão
+do histórico ou a versão de um colega (colaboração com roteiro). Os botões
+continuam focáveis e legíveis pelo leitor de tela (aria-disabled), mas não
+fazem nada; arrastar e "Verificar" ficam desligados.
+
 */
 
 console.log("./js/iquestion.js: iniciando...");
@@ -174,8 +180,21 @@ function el(tag, classe, texto) {
 function botao(classe, texto, aoClicar) {
   var b = el("button", classe, texto);
   b.type = "button";
+  if (somenteLeitura()) {
+    // Continua focável e legível pelo leitor de tela, mas não faz nada
+    b.setAttribute("aria-disabled", "true");
+    return b;
+  }
   if (aoClicar) b.addEventListener("click", aoClicar);
   return b;
+}
+
+// Modo somente leitura (iLM_PARAM_ReadOnly=true): só na tela do aluno, nunca na autoria do professor.
+// iLMparameters vem de integration-functions.js, carregado depois deste arquivo: só é lido dentro de funções.
+function somenteLeitura() {
+  if (typeof iLMparameters === "undefined" || iLMparameters.iLM_PARAM_Authoring) return false;
+  var v = iLMparameters.iLM_PARAM_ReadOnly;
+  return v === "true" || v === "1";
 }
 
 // ======================================================================
@@ -219,7 +238,7 @@ function criarVisaoAluno(raiz, dados, resposta, opcoes) {
   else if (tipo === "ordenar") api = montarOrdenar(corpo, dados, resposta, mudou);
   else api = montarMultipla(corpo, dados, resposta, mudou);
 
-  if (dados.verificar) {
+  if (dados.verificar && !somenteLeitura()) { // somente leitura: não revela se a resposta mostrada está certa
     var rodape = el("div", "iq-rodape");
     rodape.appendChild(botao("iq-btn iq-btn-verificar", "Verificar", verificar));
     cartao.appendChild(rodape);
@@ -510,7 +529,7 @@ function montarOrdenar(corpo, dados, resposta, mudou) {
     listaEl.textContent = "";
     ordem.forEach(function (idx, pos) {
       var li = el("li", "iq-linha");
-      li.draggable = true;
+      li.draggable = !somenteLeitura();
       li.appendChild(el("span", "iq-alca", "⋮⋮")).setAttribute("aria-hidden", "true");
       li.appendChild(el("code", "iq-linha-codigo", linhas[idx]));
       var acoes = el("span", "iq-linha-acoes");
@@ -522,6 +541,8 @@ function montarOrdenar(corpo, dados, resposta, mudou) {
       baixo.disabled = pos === ordem.length - 1;
       acoes.appendChild(cima); acoes.appendChild(baixo);
       li.appendChild(acoes);
+
+      if (somenteLeitura()) { listaEl.appendChild(li); return; } // sem arrastar e soltar
 
       // Arrastar e soltar (computador); no celular, as setas fazem o mesmo
       li.addEventListener("dragstart", function (e) {
@@ -879,7 +900,13 @@ function setExerciseContent(contentStr) {
       desenharFormatoAutoria();
     }
   } else {
-    visaoAluno = criarVisao(document.getElementById("area-aluno"), dadosExercicio);
+    var areaAluno = document.getElementById("area-aluno");
+    visaoAluno = criarVisao(areaAluno, dadosExercicio);
+    if (somenteLeitura()) {
+      document.getElementById("ilm-container").classList.add("iq-somente-leitura");
+      var aviso = el("p", "iq-aviso-leitura", "Somente leitura: esta resposta não pode ser alterada nem verificada aqui.");
+      areaAluno.insertBefore(aviso, areaAluno.firstChild);
+    }
   }
 }
 

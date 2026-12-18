@@ -119,8 +119,8 @@ function xmldb_iassign_upgrade ($oldversion) {
   // - 2026092800: create {iassign_submission_state} - "save current state" button (asynchronous activity)
   // - 2026111200: {iassign_submission_state}.authorid + create {iassign_group_presence} - group panel / conflict detection / live sync
   // - 2026111300: {iassign_submission}.authorid, {iassign_allsubmissions}.authorid + create {iassign_session} - research instrumentation
-  // - 2026121800: {iassign}.collab_script/collab_messages/collab_require_message, {iassign_submission_state}.hascontent
-  //               + create {iassign_group_message} - scripted collaboration ("Colaboração com roteiro")
+  // - 2026121800: {iassign}.collab_script/collab_messages/collab_require_message, {iassign_submission_state}.hascontent,
+  //               {iassign_submission}.contenttime + create {iassign_group_message} - scripted collaboration ("Colaboração com roteiro")
   if ($oldversion < 2023041000) { // < 2020070613
     $msgD .= "+ " . $oldversion . " < 2020070613: " . "\n" ; //DEBUG to ./mod/iassign/ilm_debug/upgrade_AAAA_MM_DD_hh_mm_ss.txt
     $msgD .= "  * {iassign_allsubmissions}.previous_grade; insere iLM (iGeom 5.9.22; iHanoi 1.0.20230526;  iVProg 1.0.20230504; iFractions 3.1.0)\n"; //DEBUG
@@ -871,10 +871,12 @@ function xmldb_iassign_upgrade ($oldversion) {
   //  - {iassign}.collab_script: individual solution and grade, teammate's version after the first attempt, pair messages
   //  - {iassign}.collab_messages, {iassign}.collab_require_message: message channel / message required before submitting
   //  - {iassign_submission_state}.hascontent: the saved answer differs from the one the iLM returned right after loading
+  //  - {iassign_submission}.contenttime: date of the first submission with content (the row is overwritten on every
+  //    submission, so this cannot be derived later); existing submissions count as with content: contenttime = timecreated
   //  - {iassign_group_message}: messages of the pair (per activity and group)
   if ($oldversion < 2026121800) {
     $msgD .= "+ " . $oldversion . " < 2026121800: add {iassign}.collab_script/collab_messages/collab_require_message, " .
-      "{iassign_submission_state}.hascontent, create {iassign_group_message}\n"; //DEBUG
+      "{iassign_submission_state}.hascontent, {iassign_submission}.contenttime, create {iassign_group_message}\n"; //DEBUG
 
     $table = new xmldb_table('iassign');
     $fields = array(
@@ -894,6 +896,15 @@ function xmldb_iassign_upgrade ($oldversion) {
       $dbman->add_field($table, $field);
       $msgD .= "  * {iassign_submission_state}.hascontent\n"; //DEBUG
       }
+
+    $table = new xmldb_table('iassign_submission');
+    $field = new xmldb_field('contenttime', XMLDB_TYPE_INTEGER, '10', XMLDB_UNSIGNED, XMLDB_NOTNULL, null, '0', 'authorid');
+    if (!$dbman->field_exists($table, $field)) {
+      $dbman->add_field($table, $field);
+      $msgD .= "  * {iassign_submission}.contenttime\n"; //DEBUG
+      }
+    // Submissions made before 3.0.18 count as with content (status > 0: submitted at least once)
+    $DB->execute('UPDATE {iassign_submission} SET contenttime = timecreated WHERE status > 0 AND contenttime = 0');
 
     $table = new xmldb_table('iassign_group_message');
     $table->add_field('id', XMLDB_TYPE_INTEGER, '10', XMLDB_UNSIGNED, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);

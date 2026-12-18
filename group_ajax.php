@@ -6,10 +6,15 @@
  * session lock right away, so the panel can poll it every few seconds.
  *
  * Parameters: cmid, statementid, sesskey, action =
- *   status  - heartbeat (presence) + group status (members/online, latest saved state, last submission)
+ *   status  - heartbeat (presence) + group status (members/online, latest saved state, last submission); scripted
+ *             collaboration: members/online, whether the student is unlocked and each teammate's newest version
+ *             (who/when/source - only after the student's first attempt), see collab_script::status()
  *   history - one page of saved versions (newest first, without contents): 'offset', 'limit' (default 5); replies 'more'
  *   version - content of one saved version ('stateid'), used by the panel to check it can be reopened before restoring
  *   versionraw - content of one saved version as plain text, loaded by the iLM in the history preview ("eye" icon)
+ *   peerversionraw - scripted collaboration: newest version of teammate 'peerid' as plain text, loaded by the iLM in the
+ *             read-only view - only for a member of the student's group and after the student's first attempt
+ *             (logs 'peer_version_opened')
  *   restore - appends version 'stateid' as the newest state of the whole group ('direction' = back/forward, for the log)
  *   heartbeat - research: extends/starts the student's work session ('active' = 1 if keyboard/mouse was used)
  *   autosync  - research: logs the student's "Sync automatically" choice ('enabled', 'initial')
@@ -48,7 +53,10 @@ $userid = $USER->id; // always the logged student: never someone else's data
 switch ($action) {
   case 'status':
     $collab->heartbeat($statement->id, $userid);
-    $reply = $collab->status_data($statement->id, $userid);
+    if ($collab->mode() == \mod_iassign\group_collab::MODE_SCRIPT)
+      $reply = $collab->script()->status($statement->id, $userid);
+    else
+      $reply = $collab->status_data($statement->id, $userid);
     $reply['status'] = 'OK';
     break;
 
@@ -69,6 +77,21 @@ switch ($action) {
     $version = $collab->get_version($statement->id, $userid, required_param('stateid', PARAM_INT));
     header('Content-Type: text/plain; charset=utf-8'); // not JSON: iVProg's $.get would hand an object instead of the text
     echo $version ? $version->answer : '';
+    exit;
+
+  case 'peerversionraw': // scripted collaboration: a teammate's newest version, loaded by the iLM in the read-only view
+    $peerid = required_param('peerid', PARAM_INT);
+    $version = false;
+    if ($collab->mode() == \mod_iassign\group_collab::MODE_SCRIPT) {
+      $version = $collab->script()->peer_version($statement->id, $userid, $peerid); // checks group and first attempt
+      if ($version)
+        $collab->trigger_event('peer_version_opened', $statement->id, $statement->id,
+          array('source' => $version->source, 'versionid' => (int) $version->id, 'versiontime' => (int) $version->time),
+          array('relateduserid' => $peerid));
+      }
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate'); // the newest version changes: never cached
+    echo $version ? $version->content : '';
     exit;
 
   case 'restore': // 'direction': 'back' (older than the version the student had = restore) or 'forward' (newer = update)

@@ -380,3 +380,19 @@ button:focus-visible { outline: 3px solid var(--iq-primaria); outline-offset: 2p
 .iq-editor-acoes { margin-bottom: 12px; }
 .iq-btn-concluir { background: var(--iq-primaria); color: #fff; padding: 10px 16px; }
 .iq-seq-info .iq-selo { white-space: nowrap; flex: 0 0 auto; }
+
+/* Somente leitura (iLM_PARAM_ReadOnly=true): uma versão do histórico ou a versão de um colega.
+   Os botões continuam focáveis (aria-disabled), mas não reagem ao mouse. */
+.iq-aviso-leitura {
+  margin: 0 0 12px; padding: 8px 12px;
+  border: 1px solid var(--iq-borda); border-radius: 10px;
+  background: var(--iq-cartao); color: var(--iq-texto-suave); font-size: .92em;
+}
+.iq-somente-leitura button[aria-disabled="true"],
+.iq-somente-leitura .iq-linha { cursor: default; }
+.iq-somente-leitura .iq-opcao:not(.is-escolhida):hover,
+.iq-somente-leitura .iq-peca:hover { border-color: var(--iq-borda); }
+.iq-somente-leitura .iq-opcao:active,
+.iq-somente-leitura .iq-peca:active { transform: none; }
+.iq-somente-leitura .iq-peca:active { border-bottom-width: 4px; }
+.iq-somente-leitura .iq-mover:hover { background: rgba(255, 255, 255, .1); }

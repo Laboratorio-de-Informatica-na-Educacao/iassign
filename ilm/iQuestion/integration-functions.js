@@ -31,6 +31,7 @@ var iLMparameters = {
   iLM_PARAM_AssignmentURL: getParameterByName("iLM_PARAM_AssignmentURL"),
   iLM_PARAM_Assignment: getParameterByName("iLM_PARAM_Assignment"),             // URL do arquivo de conteúdo do exercício (gabarito/enunciado) já salvo
   iLM_PARAM_TeacherAutoEval: getParameterByName("iLM_PARAM_TeacherAutoEval"),   // usado na re-avaliação em lote pelo professor
+  iLM_PARAM_ReadOnly: getParameterByName("iLM_PARAM_ReadOnly"),                 // "true" => mostra a resposta sem deixar alterar (histórico, versão do colega)
   lang: getParameterByName("lang")
 };
 

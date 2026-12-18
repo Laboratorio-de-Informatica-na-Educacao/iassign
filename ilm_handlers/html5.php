@@ -362,6 +362,22 @@ class html5 implements ilm_handle {
     }
   var iassignStrIncompleteProgram = " . json_encode(get_string('ilm_incomplete_program', 'iassign'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ";
 
+  // Scripted collaboration: 1 if the answer differs from the one the iLM returned right after loading, measured by the
+  // group panel (locallib.php!iassign_group_panel_js(), G.hasContent()); 1 (= unknown) without the panel and in the
+  // other modes. Sent with saves ('hascontent') and submissions ('iassign_hascontent').
+  function iassignHasContent () {
+    try {
+      if (window.iassignGroup && typeof window.iassignGroup.hasContent === 'function')
+        return window.iassignGroup.hasContent() ? 1 : 0;
+      }
+    catch (err) { }
+    return 1;
+    }
+  function iassignSetHasContent () {
+    if (document.formEnvio && document.formEnvio.iassign_hascontent)
+      document.formEnvio.iassign_hascontent.value = iassignHasContent();
+    }
+
   function jsAnalyseAnswer () { // this function will call the iLM function 'getEvaluation()'
     if (iassignAnswerUnloadable(window.frames[0].getAnswer())) {
       window.flagclick = false;
@@ -391,6 +407,7 @@ class html5 implements ilm_handle {
     document.formEnvio.iLM_PARAM_ArchiveContent.value = strAnswer;
     document.formEnvio.iLM_PARAM_ActivityEvaluation.value = answerGrade;
     document.formEnvio.iLM_PARAM_RealGrade.value = answerGrade;
+    iassignSetHasContent();
     console.log('./iassign/ilm_handlers/html5.php: jsAnalyseAnswer(): iLM_PARAM_RealGrade<-' + answerGrade);
     console.log(' * iLM_PARAM_ArchiveContent=' + strAnswer);
     console.log('-----');
@@ -425,6 +442,7 @@ class html5 implements ilm_handle {
       document.formEnvio.iLM_PARAM_ArchiveContent.value = strAnswer;
       document.formEnvio.iLM_PARAM_ActivityEvaluation.value = evaluationResult;
       document.formEnvio.iLM_PARAM_RealGrade.value = evaluation;
+      iassignSetHasContent();
       //D alert(strAnswer);
       document.formEnvio.submit();
       return true; // success
@@ -435,6 +453,7 @@ class html5 implements ilm_handle {
       formData.append('iLM_PARAM_ActivityEvaluation', evaluationResult);
       formData.append('iLM_PARAM_RealGrade', evaluation);
       formData.append('iLM_ajax', 1);
+      formData.append('iassign_hascontent', iassignHasContent());
       var request = new XMLHttpRequest();
       request.open('POST', '" . $enderecoPOST . "');
       request.onload = function (e) {
@@ -443,6 +462,8 @@ class html5 implements ilm_handle {
         document.getElementById('spinner-loading').style.visibility = 'hidden';
         if (request.readyState === 4) {
           if (request.status === 200) {
+            // group panel: a submission may unlock the teammates' versions (scripted collaboration)
+            if (window.iassignGroup && typeof window.iassignGroup.refresh === 'function') window.iassignGroup.refresh();
             document.getElementById('check-message-success-submission').style.visibility = 'visible';
             setTimeout(function(){
               document.getElementById('check-message-success-submission').style.visibility = 'hidden';
@@ -481,6 +502,7 @@ class html5 implements ilm_handle {
     // working over; the server refuses to overwrite a newer state saved by a teammate and answers 'CONFLICT'.
     formData.append('base_time', window.iassignGroup ? window.iassignGroup.baseTime : -1);
     formData.append('force', (window.iassignGroup && window.iassignGroup.forceNext) ? 1 : 0); // 'Save mine anyway' after a conflict
+    formData.append('hascontent', iassignHasContent()); // scripted collaboration: see iassignHasContent()
     var request = new XMLHttpRequest();
     request.open('POST', '" . $enderecoPOST_save . "');
     request.onload = function (e) {
@@ -578,6 +600,7 @@ class html5 implements ilm_handle {
       $iassign .= " <input type='hidden' name='iLM_PARAM_ArchiveContent' value=''>\n";
       $iassign .= " <input type='hidden' name='iLM_PARAM_ActivityEvaluation' value=''>\n";
       $iassign .= " <input type='hidden' name='iLM_PARAM_RealGrade' value=''>\n";
+      $iassign .= " <input type='hidden' name='iassign_hascontent' value='1'>\n"; // scripted collaboration, see iassignHasContent()
 
       // Default: enable button to submit activity - need to avoid "Warning: Undefined variable $disabled_button in..."
       $disabled_button = ""; // {iassign_ilm}.action_buttons==1 <=> do not use the submition button of the form

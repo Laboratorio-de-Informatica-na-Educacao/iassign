@@ -1,8 +1,10 @@
 <?php
 /**
  * A student saved the current state ("Save current state"): objectid = the new {iassign_submission_state}.id of the student;
- * other['forced'] = 1 when it overwrote a newer state of a teammate after a conflict warning.
- * See collab_event_base for the common 'other' data (iassign_statementid, groupsize).
+ * other['forced'] = 1 when it overwrote a newer state of a teammate after a conflict warning; scripted collaboration
+ * (since 3.0.18): other['hascontent'] = 1 when the state counts as a version (it differs from the answer the iLM
+ * returned right after loading, or the student already had a version with content), see collab_script.
+ * See collab_event_base for the common 'other' data (iassign_statementid, groupsize, groupmode).
  *
  * @package   mod_iassign
  * @copyright iMath (http://www.matematica.br) and LInE (http://line.ime.usp.br) - Computer Science Dep. of IME-USP (Brazil)

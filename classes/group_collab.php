@@ -60,6 +60,8 @@ class group_collab {
   protected $cm;
   /** @var int course id */
   protected $courseid;
+  /** @var collab_script|null scripted collaboration helper, see script() */
+  protected $script = null;
 
   public function __construct ($iassign, $cm, $courseid) {
     $this->iassign = $iassign;
@@ -217,15 +219,20 @@ class group_collab {
       );
     }
 
-  /// Stores a new state ("Save current state") for $userid and, in a group activity, for every teammate.
+  /// Stores a new state ("Save current state") for $userid and, in a shared-submission activity, for every teammate.
   //  @param int $base_time timecreated of the state the student's page is working over (-1: do not check)
   //  @param bool $force true: save even if a teammate saved a newer state after $base_time
-  //  @return array reply for the AJAX caller: status 'OK' (with 'time', 'latest'), 'CONFLICT' (with 'latest') or 'ERROR'
-  public function save_state ($statementid, $userid, $content, $base_time = -1, $force = false) {
+  //  @param int $hascontent 1 = the content differs from what the iLM returned right after loading (computed by the
+  //         scripted collaboration panel, see collab_script); 1 when unknown and in the other modes. Forced to 1 once
+  //         the student has a version with content (collab_script::effective_hascontent())
+  //  @return array reply for the AJAX caller: status 'OK' (with 'time', 'latest'), 'CONFLICT' (with 'latest') or 'ERROR';
+  //          scripted collaboration also gets 'unlocked' and 'hascontent' (see collab_script::after_attempt())
+  public function save_state ($statementid, $userid, $content, $base_time = -1, $force = false, $hascontent = 1) {
     global $USER;
 
     $members = $this->member_ids($userid);
     $forced = false; // saved over a newer teammate state the student knew about (after a conflict warning / "Keep mine")
+    $hascontent = $hascontent ? 1 : 0;
 
     // Group activity: refuse to silently overwrite a state saved by a teammate after the student's page was loaded
     if (count($members) > 1 && $base_time >= 0) {
@@ -239,14 +246,27 @@ class group_collab {
         }
       }
 
-    $reply = $this->store_state($statementid, $userid, $content);
-    if ($reply['status'] == 'OK')
-      $this->trigger_event('state_saved', $statementid, $reply['latest']['id'], array('forced' => $forced ? 1 : 0));
+    // Scripted collaboration: the first attempt with content unlocks the teammates' versions, and after it every save
+    // counts as with content (see collab_script). Other modes: always with content.
+    $script = ($this->mode() == self::MODE_SCRIPT) ? $this->script() : null;
+    $wasunlocked = $script ? $script->is_unlocked($statementid, $userid) : true;
+    $hascontent = collab_script::effective_hascontent($hascontent, $wasunlocked);
+
+    $reply = $this->store_state($statementid, $userid, $content, $hascontent);
+    if ($reply['status'] == 'OK') {
+      $other = array('forced' => $forced ? 1 : 0);
+      if ($script)
+        $other['hascontent'] = $hascontent;
+      $this->trigger_event('state_saved', $statementid, $reply['latest']['id'], $other);
+      if ($script)
+        $reply = $script->after_attempt($statementid, $userid, 'save', $hascontent, $wasunlocked, $reply);
+      }
     return $reply;
     }
 
-  /// Appends $content as the newest state of $userid and of every teammate (authorid = current user).
-  protected function store_state ($statementid, $userid, $content) {
+  /// Appends $content as the newest state of $userid and, in a shared-submission activity, of every teammate
+  //  (authorid = current user). $hascontent: see save_state().
+  public function store_state ($statementid, $userid, $content, $hascontent = 1) {
     global $DB, $USER;
 
     $members = $this->member_ids($userid);
@@ -259,6 +279,7 @@ class group_collab {
       $newentry->timecreated = $timenow;
       $newentry->answer = $content;
       $newentry->authorid = $USER->id; // who actually saved (the row is replicated to every member)
+      $newentry->hascontent = $hascontent ? 1 : 0;
       $id = $DB->insert_record('iassign_submission_state', $newentry);
       if (!$id)
         return array('status' => 'ERROR', 'error' => 'insert');
@@ -270,12 +291,25 @@ class group_collab {
     return array('status' => 'OK', 'time' => $timenow, 'latest' => $this->state_info($saved));
     }
 
+  /// SQL condition (and params) of the saved states of $userid that belong to their version history. Scripted
+  //  collaboration: only the student's own versions ("Restore" never brings back a teammate's work); authorid = 0 are
+  //  legacy rows (before 3.0.16).
+  protected function history_where ($statementid, $userid) {
+    $where = 'iassign_statementid = :statementid AND userid = :userid';
+    $params = array('statementid' => $statementid, 'userid' => $userid);
+    if ($this->mode() == self::MODE_SCRIPT) {
+      $where .= ' AND (authorid = :authorid OR authorid = 0)';
+      $params['authorid'] = $userid;
+      }
+    return array($where, $params);
+    }
+
   /// Version history of $userid in the activity (newest first, without contents), one page: $limit versions from $offset.
   public function history ($statementid, $userid, $offset = 0, $limit = self::HISTORY_LIMIT) {
     global $DB;
-    $rows = $DB->get_records('iassign_submission_state',
-      array('iassign_statementid' => $statementid, 'userid' => $userid),
-      'timecreated DESC, id DESC', 'id, timecreated, authorid', max(0, (int) $offset), max(1, (int) $limit));
+    list($where, $params) = $this->history_where($statementid, $userid);
+    $rows = $DB->get_records_select('iassign_submission_state', $where, $params,
+      'timecreated DESC, id DESC', 'id, timecreated, authorid, hascontent', max(0, (int) $offset), max(1, (int) $limit));
 
     // Resolve all author names at once
     $authorids = array();
@@ -292,17 +326,19 @@ class group_collab {
         'time'       => (int) $row->timecreated,
         'timestr'    => self::time_str($row->timecreated),
         'authorname' => isset($authors[$row->authorid]) ? fullname($authors[$row->authorid]) : '',
-        'mine'       => ($row->authorid == $USER->id)
+        'mine'       => ($row->authorid == $USER->id),
+        'hascontent' => (int) $row->hascontent
         );
       }
     return $versions;
     }
 
-  /// One saved state of $userid (with content), or false when it does not exist / is not theirs.
+  /// One saved state of $userid (with content), or false when it does not exist / is not in their history.
   public function get_version ($statementid, $userid, $stateid) {
     global $DB;
-    return $DB->get_record('iassign_submission_state',
-      array('id' => $stateid, 'iassign_statementid' => $statementid, 'userid' => $userid));
+    list($where, $params) = $this->history_where($statementid, $userid);
+    $params['stateid'] = $stateid;
+    return $DB->get_record_select('iassign_submission_state', $where . ' AND id = :stateid', $params);
     }
 
   /// Restores an old version: appends it as a new state (for the whole group), so nothing is lost and it can be undone.
@@ -312,7 +348,10 @@ class group_collab {
     $version = $this->get_version($statementid, $userid, $stateid);
     if (!$version)
       return array('status' => 'ERROR', 'error' => 'version');
-    $reply = $this->store_state($statementid, $userid, $version->answer);
+    // Same "with content" flag as the restored version - forced to 1 once the student has a version with content
+    $wasunlocked = ($this->mode() != self::MODE_SCRIPT) || $this->script()->is_unlocked($statementid, $userid);
+    $hascontent = collab_script::effective_hascontent(isset($version->hascontent) ? $version->hascontent : 1, $wasunlocked);
+    $reply = $this->store_state($statementid, $userid, $version->answer, $hascontent);
     if ($reply['status'] == 'OK')
       $this->trigger_event('version_restored', $statementid, $reply['latest']['id'],
         array('fromstateid' => (int) $stateid, 'direction' => $direction == 'forward' ? 'forward' : 'back'));
@@ -372,13 +411,11 @@ class group_collab {
       }
     }
 
-  /// Data shown by the group panel: members (with "online"), groups, the latest saved state and the last submission.
-  public function status_data ($statementid, $userid) {
+  /// Members $memberids with their presence ("online" = the activity is open now), ordered by name.
+  public function members_info ($statementid, $memberids) {
     global $DB, $USER;
 
     $timenow = time();
-    $memberids = $this->member_ids($userid);
-
     $presence = array();
     if ($memberids) {
       list($insql, $params) = $DB->get_in_or_equal($memberids, SQL_PARAMS_NAMED);
@@ -399,6 +436,32 @@ class group_collab {
         'online'   => $online
         );
       }
+    return $members;
+    }
+
+  /// Situation of $userid in a group activity, recorded for the research (event 'activity_opened'):
+  //  'individual' (individual activity), 'nogroup' (no group in the activity's grouping), 'alone' (only member of the
+  //  group) or 'group'. 'nogroup' and 'alone' work as an individual activity.
+  public function group_status ($userid) {
+    if ($this->mode() == self::MODE_INDIVIDUAL)
+      return 'individual';
+    if (!$this->user_groupids($userid))
+      return 'nogroup';
+    return $this->group_size($userid) > 1 ? 'group' : 'alone';
+    }
+
+  /// Scripted collaboration helper (classes/collab_script.php) of this instance.
+  public function script () {
+    if ($this->script === null)
+      $this->script = new collab_script($this);
+    return $this->script;
+    }
+
+  /// Data shown by the group panel: members (with "online"), groups, the latest saved state and the last submission.
+  public function status_data ($statementid, $userid) {
+    global $DB;
+
+    $members = $this->members_info($statementid, $this->member_ids($userid));
 
     $latest = $this->latest_state($statementid, $userid);
 
