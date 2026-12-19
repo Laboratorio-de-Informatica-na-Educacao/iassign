@@ -214,17 +214,6 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
     $iassign_submission->annotate_ids('user', 'authorid'); // {iassign_submission}.authorid = {user}.id (who submitted)
     $iassign_submission_comment->annotate_ids('user', 'comment_authorid'); // {iassign_submission_comment}.comment_authorid = {user}.id
 
-    //DEBUG: See '/var/www/html/" . SAW . "/backup/util/structure/backup_nested_element.class.php ! public get_source_sql()"
-    /*/D*/ $sql_query = $statement->get_source_sql(); //DDD $testa = new backup_iassign_activity_structure_step("",""); //DDD
-    /*/D*/ $timeWrite = date('Y_m_d_H_i_s'); // Year_Month_Day_Hour_Minutes_Seconds
-    /*/D*/ echo "backup_iassign_stepslib.php: writeContentBIS 'backup_1_" . $timeWrite . ".txt'<br/>\n";
-    /*/D*/ $msgDstatement = "";
-    /*/D*/ foreach ($statement as $itemS) { $msgDstatement .= "[";
-    /*/D*/   foreach ($itemS as $item) $msgDstatement .= (string)$item . "; ";
-    /*/D*/   $msgDstatement .= "]"; }
-    /*/D*/ $msg = "backup_iassign_stepslib.php : backup::VAR_ACTIVITYID=" . backup::VAR_ACTIVITYID . ", set_source_sql(iassign_statement}\n" . $sql_query . "\n";
-    /*/D*/ writeContentBIS("", "", "backup_1_" . $timeWrite . ".txt", $msg . $msgDstatement); //DDD
-
     // Define file annotations: to table {files} (associated with {iassign_statement})
     $iassign->annotate_files('mod_iassign', 'exercise', null); // This file area hasn't itemid
 

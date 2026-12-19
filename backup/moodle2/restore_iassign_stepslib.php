@@ -90,11 +90,7 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
       $this->source_course_id = $data->course; // source {course}.id
     $data->course = $this->get_courseid(); // target {course}.id: new {iassign} uses the new {course}.id
 
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      print "restore_iassign_stepslib.php!process_iassign(.): this->source_course_id=" . $this->source_course_id . " is the {course}.id of source course! destination course.id=" . $data->course . "<br/>"; //DEBUG
-      }
-
-    // Create a copy 
+    // Create a copy
     $newitemid = $DB->insert_record('iassign', $data); // insert in 'iassign'
     $this->apply_activity_instance($newitemid);
     }
@@ -107,22 +103,11 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     global $DB, $CFG;
     // Since iAssign X the backup of each {iassign_statement} receive the additional fields: "ilm_name", "version", "type", "extension"
     if (!isset($data->ilm_name) || !isset($data->version) || !isset($data->type) || !isset($data->extension)) {
-      if ($CFG->debugdisplay) {
-        print "Error in mod/iassign/backup/moodle2/restore_iassign_stepslib.php!get_destination_ilmid(data): ilm_name, version, type or extension empty<br/>\n";
-        print " - ilm_name=" . (!isset($data->ilm_name)?'null':$data->ilm_name) . ", version=" . (!isset($data->version)?'null':$data->version) . ", type=" .
-          (!isset($data->type)?'null':$data->type) . ", extension=" . (!isset($data->extension)?'null':$data->extension) . "<br/>\ndata=";
-        var_dump($data); // ja imprime
-        }
-      return NULL; // launch warning the Admin that iAssign is missing some iLM...
+      return NULL;
       }
-    // Select 1 from table_name will return false if the table does not exist.
-    $sql_query = "SELECT 1 FROM {iassign} LIMIT 1";
-    $iassign = $DB->get_records_sql($sql_query);
-    if ($iassign == FALSE) { // iAssign is not installed!
-      if ($CFG->debugdisplay) {
-        print "Error in mod/iassign/backup/moodle2/restore_iassign_stepslib.php!get_destination_ilmid(data): iAssign is NOT installed yet! Ask admin to install it<br/>\n";
-        }
-      return NULL; // launch warning the Admin that iAssign is missing some iLM...
+    // Check table existence via DDL manager instead of MySQL-specific LIMIT 1.
+    if (!$DB->get_manager()->table_exists('iassign')) {
+      return NULL;
       }
 
     // Artificials field inserted into the {iassign_statement} entry:
@@ -173,8 +158,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     if ($destination_ilmid != NULL)
       $data->iassign_ilmid = $destination_ilmid; // fix {iassign_statement}.iassign_ilmid from origin to destination
     else { // launch warning the Admin that iAssign is missing some iLM...
-      if ($CFG->debugdisplay)
-        print "process_iassign_statement(data): returned empty from get_destination_ilmid(.)<br/>\n";
       $data->iassign_ilmid = 0; // point to the first one...
       $destination_ilmid = 0; // point to the first one...
       $error_msg  = "Potential problem: the backup file has one iAssign activity to which the iLM " . $ilm_name . " was not found.<br/>\n";
@@ -186,14 +169,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $oldid = $data->id; // from source {course}.id: old {iassign_statement}.id
 
     $msgD = "";
-    $msgD1 = "restore_iassign_stepslib.php!process_iassign_statement(.): <br/>" .
-             " - original {iassign_statement}.id=" . $oldid . "; this->source_course_id=" . $this->source_course_id . "<br/>\n" . //DEBUG
-             " - original {iassign_ilm}.name=" . $ilm_name . " (nome usado para buscar iMA semelhante) destination_ilmid=" . $destination_ilmid . "<br/>\n"; //DEBUG
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      print $msgD1; //DEBUG
-      }
-
-    $msgD .= $msgD1; // append
 
     // In /var/www/html/saw_limpo/backup/moodle2/restore_plugin.class.php
     // + abstract class restore_plugin: protected 'apply_date_offset(.)' is a Moodle function to ajust source date to current date
@@ -225,19 +200,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $aux_file = $data->file; // get the new ID corresponding to the old {files}.id=$data->file
     $files_id = $data->filesid; //TODO: depois precisa processar {files}.itemid para este {iassign_statement}.id!
 
-    $msgD1 = " - original {iassign_statement}.id=" . $data->id . " (old id) :: " . //DEBUG
-             " - get_new_parentid('files')=" . $this->get_new_parentid('files') . "'<br/>\n" . //DEBUG
-             " - original {iassign_statement}.file=" . $data->file . " -> " . $data->id . " :: str_aux=" . $str_aux . ", after get_mappingid to 'file' id='" . $aux_file . "'<br/>\n" . //DEBUG
-             " - original {iassign_statement}.filesid=" . $data->filesid . " :: str_aux=" . $str_aux . ", after get_mappingid to 'filesid' id='" . $files_id . "'<br/>\n"; //DEBUG
-    $msgD1 .= " * timeavailable=" . $data->timeavailable . " -> apply_date_offset(timeavailable)=" . $this->apply_date_offset($data->timeavailable) . "<br/>\n";
-    $msgD1 .= " * timedue=" . $data->timedue . " -> apply_date_offset(timedue)=" . $this->apply_date_offset($data->timedue) . "<br/>\n";
-    // Open discussion if is allowed to roll date. See capability "moodle/restore:rolldates"
-    // https://tracker.moodle.org/browse/MDL-78420
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      print $msgD1; //DEBUG
-      }
-    $msgD .= $msgD1; // append
-
     // All field to table {iassign_statement}.
     // The {iassign_statement}.id will be generated by "$DB->insert_record('iassign_statement', $new_iassign_statement)"
     $new_iassign_statement = new stdClass();
@@ -266,13 +228,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $new_iassign_statement->store_all_submissions = $data->store_all_submissions ;
     $new_iassign_statement->filesid               = $files_id;
 
-    $timeWrite = date('Y_m_d_H_i_s'); // Year_Month_Day_Hour_Minutes_Seconds
-    $filenamewrite = "output_restore_iassign_stepslib_" . $timeWrite . ".txt";
-    // ./mod/iassign/ilm_debug/escreva.php: writeContent($filetype1, $pathbase, $outputFile, $msgToRegister)
-    require_once($CFG->dirroot . "/mod/iassign/ilm_debug/escreva.php"); //leo REMOVER! xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx$
-    $resp = writeContent("", "", $filenamewrite, $msgD); // ($filetype1, $pathbase, $outputFile, $msgToRegister) //leo REMOVER!
-    //$ss=0; for ($i=0; $i<10000; $i++) $ss = $ss+$i;
-    //TODO: em instalacoes distintas o 'iassign_ilmid' precisa ser buscado para encontrar o {iassign_ilm} adequado (se existir)!
     try {
 
       // Insert in table  {iassign_statement} and get its ID {iassign_statement}.id
@@ -318,11 +273,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $data = (object) $data;
     $oldid = $data->id; // from source {course}.id: old {iassign_statement}.id
 
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      if (isset($this->source_course_id)) //DEBUG
-        print "restore_iassign_stepslib.php!process_iassign_submission(.): this->source_course_id=" . $this->source_course_id . "; old {issign}.id=" . $oldid . "<br/>"; //exit;
-      }
-
     $data->iassign_statementid = $this->get_new_parentid('iassign_statement');
     $data->userid = $this->get_mappingid('user', $data->userid);
     $data->teacher = $this->get_mappingid('user', $data->teacher);
@@ -337,11 +287,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     global $DB, $CFG; // $CFG: used by the debug message bellow (was missing: "Undefined variable $CFG")
     $data = (object) $data;
     $oldid = $data->id; // from source {course}.id: old {iassign_statement}.id
-
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      if (isset($this->source_course_id)) //DEBUG
-        print "restore_iassign_stepslib.php!process_iassign_submission_comment(.): this->source_course_id=" . $this->source_course_id . "; old {issign}.id=" . $oldid . "<br/>"; //exit;
-      }
 
     $data->iassign_submissionid = $this->get_new_parentid('iassign_submission');
     $data->comment_authorid = $this->get_mappingid('user', $data->comment_authorid);
@@ -402,10 +347,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     // $course_id = $this->get_courseid(); // ERROR! This returns the {course}.id of the NEW {course}.id!!!
     // $course_id = $this->source_course_id; // get the source {iassign}.course = {course}.id
     $course_id = $this->get_courseid(); // get the destination {course}.id
-    if ($CFG->debugdisplay) { // debug messages is turned on
-      if (isset($this->source_course_id)) //DEBUG
-        print "restore_iassign_stepslib.php!after_execute(): original {course}.id=" . $this->source_course_id . "; here courseid=" . $course_id . "<br/>"; //exit;
-      }
 
     // @see /lib/accesslib.php : CONTEXT_SYSTEM=10; CONTEXT_USER=30; CONTEXT_COURSECAT=40; CONTEXT_COURSE=50; CONTEXT_MODULE=70
     $coursecontext = context_course::instance($course_id); //REMOVE: auxiliary to debug {context}.contextlevel = CONTEXT_MODULE = 70
@@ -484,26 +425,23 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
               $newentry->id = $iassign_statement->id;
               $newentry->filesid = $choosen_file->id;
 //2023--- line bellow was commented!
-              if (!$DB->update_record("iassign_statement", $newentry)) print_error('error_update', 'iassign'); // update 'iassign_statement' : filesid <- {files}.id'
-              $msgD .= " " . " - Update {iassign_statement}.id=" . $newentry->id . ", filesid=" . $iassign_statement->filesid . " <- " . $newentry->filesid . "; \n"; //D
+              if (!$DB->update_record("iassign_statement", $newentry)) throw new \moodle_exception('error_update', 'iassign');
+              $msgD .= " " . " - Update {iassign_statement}.id=" . $newentry->id . ", filesid=" . $iassign_statement->filesid . " <- " . $newentry->filesid . "; \n";
               }
-            else $msgD .= " " . " - OK! To {iassign_statement}.id=" . $newentry->id . " : filesid=" . $iassign_statement->filesid . " = " . $choosen_file->id . "; \n"; //D
+            else $msgD .= " " . " - OK! To {iassign_statement}.id=" . $iassign_statement->id . " : filesid=" . $iassign_statement->filesid . " = " . $choosen_file->id . "; \n";
 
-            //2023 Removido o bloco para redefinir {iassign_statement}.iassign_ilmid baseado na extensao do arquivo encontrado //XXX
-            //2023 Vide: /home/leo/projetos/iMA/lms/itarefa/novo/alteracoes_2023/alteracoes_backup_moodle2.txt                 //XXX
             if ($choosen_file->itemid != $iassign_statement->id) {
               // Adjust to new 2022 {files}/{iassign_statement} relation: if {files}.itemid!=iassign_statement}.id then {files}.itemid <- {iassign_statement}.id
               $newentry = new stdClass();
               $newentry->id = $choosen_file->id;
               $newentry->itemid = $iassign_statement->id;
 
-              $msgD .= " " . " - Update {files.itemid}: id=" . $newentry->id . ", itemid=" . $choosen_file->itemid . "<-" . $newentry->itemid . "\n"; //D
+              $msgD .= " " . " - Update {files.itemid}: id=" . $newentry->id . ", itemid=" . $choosen_file->itemid . "<-" . $newentry->itemid . "\n";
 
-//2023--- line bellow was commented!
-              if (!$DB->update_record('files', $newentry)) print_error('error_update', 'iassign'); // atualiza {files}.itemid := {iassign_statement}.id
+              if (!$DB->update_record('files', $newentry)) throw new \moodle_exception('error_update', 'iassign');
 
               }
-            else $msgD .= " " . " - OK! To {iassign_statement}.id=" . $newentry->id . " : itemid=" . $choosen_file->itemid . " = " . $iassign_statement->id . "; \n"; //D
+            else $msgD .= " " . " - OK! To {iassign_statement}.id=" . $iassign_statement->id . " : itemid=" . $choosen_file->itemid . " = " . $iassign_statement->id . "; \n";
 
             } // if ($choosen_file != null)
           } // if ($files)
@@ -513,19 +451,6 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
         } // foreach ($list_all_iassign_statement as $iassign_statement)
 
       } // foreach ($list_all_instances_of_iassign as $iassign)
-
-//DEBUG
-// /var/www/html/moodle/mod/iassign/ilm_debug/escreva.php
-    $timeWrite = date('Y_m_d_H_i_s'); // Year_Month_Day_Hour_Minutes_Seconds
-    $filenamewrite = "output_restore_after_execute_" . $timeWrite . ".txt";
-
-    // ./mod/iassign/ilm_debug/escreva.php: writeContent($filetype1, $pathbase, $outputFile, $msgToRegister)
-    // ./mod/iassign/ilm_debug/saida_restore_after_execute.txt
-    // require_once(__DIR__ . "/../../ilm_debug/escreva.php"); //leo REMOVER!
-    require_once($CFG->dirroot . "/mod/iassign/ilm_debug/escreva.php"); //leo REMOVER!
-    $resp = writeContent("", "", $filenamewrite, $msgD); // ($filetype1, $pathbase, $outputFile, $msgToRegister) //leo REMOVER!
-    //D echo "restore_iassign_stepslib: resp=" . $resp . ", #files=" . $countF . "<br/>\n";
-//DEBUG
 
     } // protected function after_execute()
 
