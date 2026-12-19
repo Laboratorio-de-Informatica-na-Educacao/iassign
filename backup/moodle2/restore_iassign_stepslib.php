@@ -72,6 +72,7 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
       $iassign_submission_comments = new restore_path_element('iassign_submission_comment', '/activity/iassign/statements/statement/iassign_submissions/iassign_submission/iassign_submission_comments/iassign_submission_comment');
       $paths[] = $iassign_submission_comments;
       $paths[] = new restore_path_element('iassign_submission_state', '/activity/iassign/statements/statement/iassign_submission_states/iassign_submission_state');
+      $paths[] = new restore_path_element('iassign_group_message', '/activity/iassign/statements/statement/iassign_group_messages/iassign_group_message');
       }
     return $this->prepare_activity_structure($paths);
     }
@@ -312,6 +313,22 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $DB->insert_record('iassign_submission_state', $data);
     } // protected function process_iassign_submission_state($data)
 
+  /// Pair messages of the scripted collaboration ({iassign_group_message}, 3.0.18). A message whose group (or author) was
+  //  not restored is skipped: without its group it belongs to no pair.
+  protected function process_iassign_group_message ($data) {
+    global $DB;
+    $data = (object) $data;
+
+    $data->iassign_statementid = $this->get_new_parentid('iassign_statement');
+    $data->userid = $this->get_mappingid('user', $data->userid);
+    $data->groupid = $this->get_mappingid('group', $data->groupid);
+    if (!$data->iassign_statementid || !$data->userid || !$data->groupid)
+      return;
+
+    unset($data->id);
+    $DB->insert_record('iassign_group_message', $data);
+    } // protected function process_iassign_group_message($data)
+
 
   protected function process_iassign_submission ($data) {
     global $DB, $CFG;
@@ -327,6 +344,8 @@ class restore_iassign_activity_structure_step extends restore_activity_structure
     $data->userid = $this->get_mappingid('user', $data->userid);
     $data->teacher = $this->get_mappingid('user', $data->teacher);
     $data->authorid = empty($data->authorid) ? 0 : (int) $this->get_mappingid('user', $data->authorid, 0); // who submitted (0 = unknown)
+    if (!isset($data->contenttime)) // backup older than 3.0.18: as db/upgrade.php, every submission counts as with content
+      $data->contenttime = ($data->status > 0) ? $data->timecreated : 0;
     $newitemid = $DB->insert_record('iassign_submission', $data); // insert in 'iassign_submission'
     $this->set_mapping('iassign_submission', $oldid, $newitemid, true); // Has related fileareas
     }
