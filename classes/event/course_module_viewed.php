@@ -70,17 +70,6 @@ class course_module_viewed extends \core\event\course_module_viewed {
     return new \moodle_url('/mod/iassign/view.php', array('id' => $this->contextinstanceid));
   }
 
-  /**
-   * Return the legacy event log data.
-   *
-   * @return array|null
-   */
-  public function get_legacy_logdata () {
-
-    return array($this->courseid, 'iassign', 'view',
-      "view.php?id={$this->contextinstanceid}",
-      $this->objectid, $this->contextinstanceid);
-  }
 
   /**
    * Custom validation.
@@ -91,7 +80,7 @@ class course_module_viewed extends \core\event\course_module_viewed {
   protected function validate_data () {
     parent::validate_data();
     // Make sure this class is never used without proper object details.
-    if(!$this->contextlevel === CONTEXT_MODULE) {
+    if ($this->contextlevel != CONTEXT_MODULE) {
       throw new \coding_exception('Context level must be CONTEXT_MODULE.');
     }
   }

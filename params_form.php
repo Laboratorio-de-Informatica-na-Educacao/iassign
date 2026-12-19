@@ -48,8 +48,8 @@ class param_ilm_form extends moodleform {
     $mform->setType('param_value', PARAM_TEXT);
     $mform->addRule('param_value', get_string('required', 'iassign'), 'required');
 
-    /// Adding the standard "description" field
-    $mform->addElement('htmleditor', 'description', get_string('config_param_description', 'iassign'));
+    // Use standard Moodle editor element (htmleditor was removed in Moodle 3.10).
+    $mform->addElement('editor', 'description', get_string('config_param_description', 'iassign'));
     $mform->setType('description', PARAM_RAW);
     $mform->addRule('description', get_string('required', 'iassign'), 'required');
 

@@ -114,4 +114,3 @@ $plugin->release = '3.0.18 (Build: 2026121800)'; // Human-readable version name
 $plugin->version = 2026121800;     // The current module version (Date: YYYYMMDDXX)
 $plugin->requires = 2015111610;      // Requires this Moodle version since 3.0.0)
 $plugin->maturity = MATURITY_STABLE; // How stable the plugin is: MATURITY_ALPHA, MATURITY_BETA, MATURITY_RC, MATURITY_STABLE (Moodle 2.0 and above)
-$plugin->cron = 60;

@@ -62,16 +62,17 @@ class mod_iassign_form extends moodleform {
     $igeom = $DB->get_records_sql(
       "SELECT s.id, s.name, s.parent FROM {iassign_ilm} s
        WHERE s.name LIKE :name AND s.parent = :parent", $params);
-    // $id = $COURSE->cm;
+    // Default to 0 when iGeom is not registered to avoid undefined variable in PHP 8 and broken JS.
+    $idigeom = 0;
     foreach ($igeom as $item)
-      $idigeom = $item->id; // get the last id of iGeom
-      //D echo "iassign_form.php!definition(): COURSE->iassignid=" . $COURSE->iassignid . "<br/>\n"; // NAO def ", id=" . $id . 
+      $idigeom = $item->id;
 
-    // Get recently used ilm id: @igor
+    // Use Moodle DML limit parameters instead of MySQL-specific LIMIT 1.
     $params = array('curso' => $COURSE->id);
-    $result_recent = $DB->get_record_sql(
-      "SELECT stm.iassign_ilmid FROM {iassign_statement} stm, {iassign} ias
-       WHERE stm.iassignid = ias.id AND ias.course=:curso ORDER BY stm.id DESC LIMIT 1", $params);
+    $recent_rows = $DB->get_records_sql(
+      "SELECT stm.id, stm.iassign_ilmid FROM {iassign_statement} stm, {iassign} ias
+       WHERE stm.iassignid = ias.id AND ias.course = :curso ORDER BY stm.id DESC", $params, 0, 1);
+    $result_recent = $recent_rows ? reset($recent_rows) : false;
 
     $all_ilm = $DB->get_records('iassign_ilm', array('enable' => 1)); // or use ./lib.php function: $all_ilm = search_iLM(1);
 

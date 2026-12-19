@@ -52,9 +52,9 @@ global $OUTPUT, $CFG, $DB;
 require_once($CFG->dirroot . '/mod/iassign/lib.php');
 require_once($CFG->dirroot . '/mod/iassign/locallib.php');
 
-if (!is_siteadmin()) { // ./lib/accesslib.php
-  print "Access denied!<br/>";
-  exit();
+// Skip rendering the interactive iLM settings HTML in CLI or non-admin tree builds.
+if (empty($ADMIN->fulltree) || (defined('CLI_SCRIPT') && CLI_SCRIPT) || !is_siteadmin()) {
+  return;
   }
 
 //$context = context_module::instance($USER->cm); // usado no: ilm_handlers/html5.php
@@ -174,12 +174,17 @@ if ($action == 'view') { // in Admin interface after "click" over "Activities mo
       //D echo " &nbsp; &nbsp; #atividade derivadas do iLM id=" . $ilm->id . " : " . $iassign_count . "<br/>\n"; 
 
       $link_upgrade = "";
-      $upgrade_file = $ilm->url . 'ilm-upgrade_' . strtolower($ilm->name) . '.xml';
-      if ($upgrade_xml = @simplexml_load_file($upgrade_file, null, LIBXML_NOCDATA)) {
-        $upgrade_version = floatval(preg_replace('/[^0-9]+/', '', $upgrade_xml->version));
-        if ($ilm_version < $upgrade_version) {
-          $url_upgrade = new moodle_url('/admin/settings.php', array('section' => 'modsettingiassign', 'action' => 'confirm_upgrade', 'ilm_id' => $ilm->id));
-          $link_upgrade = $OUTPUT->action_link($url_upgrade, iassign_icons::insert('upgrade_ilm', $upgrade_xml->version));
+      // Fetch remote upgrade metadata with a short timeout so unreachable iLM hosts do not stall the admin page.
+      if (!empty($ilm->url)) {
+        $upgrade_file = $ilm->url . 'ilm-upgrade_' . strtolower($ilm->name) . '.xml';
+        $ctx = stream_context_create(['http' => ['timeout' => 2]]);
+        $xml_raw = @file_get_contents($upgrade_file, false, $ctx);
+        if ($xml_raw !== false && ($upgrade_xml = @simplexml_load_string($xml_raw, null, LIBXML_NOCDATA))) {
+          $upgrade_version = floatval(preg_replace('/[^0-9]+/', '', $upgrade_xml->version));
+          if ($ilm_version < $upgrade_version) {
+            $url_upgrade = new moodle_url('/admin/settings.php', array('section' => 'modsettingiassign', 'action' => 'confirm_upgrade', 'ilm_id' => $ilm->id));
+            $link_upgrade = $OUTPUT->action_link($url_upgrade, iassign_icons::insert('upgrade_ilm', $upgrade_xml->version));
+            }
           }
         }
 
@@ -224,7 +229,7 @@ else if ($action == 'confirm_upgrade') {
 
   $lang = current_language();
 
-  if (array_key_exists($lang, $upgrade_xml->description))
+  if ($upgrade_xml && isset($upgrade_xml->description->$lang))
     $description = $upgrade_xml->description->$lang;
   else
     $description = $upgrade_xml->description->en;
@@ -267,8 +272,7 @@ else if ($action == 'config') {
 
   if (!isset($ilm) || !$ilm) return; // debug security...
 
-  // $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = :parent ORDER BY s.version DESC'; // must find ":parent" is $ilm->id
-  $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = '. $ilm->id . ' ORDER BY s.version DESC'; // more efficient, one string replacement less
+  $sql_query = 'SELECT s.* FROM {iassign_ilm} s WHERE s.parent = :parent ORDER BY s.version DESC';
   $iassign_ilm_parent = $DB->get_records_sql($sql_query, array('parent' => $ilm->id));
   array_unshift($iassign_ilm_parent, $ilm);
 
