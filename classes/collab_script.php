@@ -16,6 +16,9 @@
  *  - the pair messages ({iassign_group_message}, {iassign}.collab_messages): a message channel per activity and group,
  *    with sentence starters (language strings group_starter_*), also only after the student's first attempt. With the
  *    channel off ("plano B"), the panel links the Moodle group conversation, when it exists.
+ *  - message before submitting ({iassign}.collab_require_message, see gate()): when a teammate already has a version,
+ *    the student can only submit after sending a message in this activity after that version came to exist - checked
+ *    in the browser and in the server (locallib.php!get_answer(), a refused submission is kept as a saved state).
  *
  * A student without a group, or alone in the group, works as in an individual activity (group_collab::group_status()).
  *
@@ -198,12 +201,65 @@ class collab_script {
 
     $channel = $this->messages_enabled();
     return array(
+      'gate'            => $this->gate($statementid, $userid),
       'members'         => $this->collab->members_info($statementid, $this->collab->group_member_ids($userid)),
       'groups'          => $this->collab->group_names($userid),
       'unlocked'        => $unlocked,
       'peers'           => $peers,
       'messages'        => ($unlocked && $channel) ? $this->group_messages($statementid, $userid, $msgafter) : array(),
       'conversationurl' => ($unlocked && !$channel) ? $this->group_conversation_url($userid) : ''
+      );
+    }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Message before submitting
+
+  /// The message rule applies in this activity: channel on and "Require a message before submitting" on.
+  public function message_required () {
+    $iassign = $this->collab->iassign();
+    return $this->messages_enabled() && (!isset($iassign->collab_require_message) || !empty($iassign->collab_require_message));
+    }
+
+  /// Message before submitting: when the rule is on and a teammate already has a version, the student can only submit
+  //  after sending at least one message in this activity after the FIRST version of a teammate came to exist (T).
+  //  @return array 'required' (rule on and the student has a teammate), 'haspeers', 'peerversiontime' (T, 0 = no
+  //          teammate has a version yet), 'peernames' (who has a version), 'satisfied' (a message of the student since T,
+  //          or nothing to satisfy), 'blocked' (= required, T > 0 and not satisfied) and 'unlocked' (see is_unlocked())
+  public function gate ($statementid, $userid) {
+    global $DB;
+    $peers = $this->peer_ids($userid);
+    $required = $peers && $this->message_required();
+
+    $first = 0;
+    $peernames = array();
+    if ($peers) {
+      $users = group_collab::users_by_id($peers);
+      foreach ($peers as $peerid) {
+        $time = $this->first_version_time($statementid, $peerid);
+        if (!$time)
+          continue;
+        if (!$first || $time < $first)
+          $first = $time;
+        if (isset($users[$peerid]))
+          $peernames[] = fullname($users[$peerid]);
+        }
+      }
+
+    $satisfied = true;
+    if ($required && $first)
+      $satisfied = $DB->record_exists_select('iassign_group_message',
+        'iassign_statementid = :statementid AND groupid = :groupid AND userid = :userid AND timecreated >= :since',
+        array('statementid' => $statementid, 'groupid' => $this->collab->scripted_groupid($userid), 'userid' => $userid,
+              'since' => $first));
+
+    return array(
+      'required'        => (bool) $required,
+      'haspeers'        => (bool) $peers,
+      'peerversiontime' => (int) $first,
+      'peernames'       => $peernames,
+      'satisfied'       => (bool) $satisfied,
+      'blocked'         => ($required && $first && !$satisfied),
+      'unlocked'        => $this->is_unlocked($statementid, $userid)
       );
     }
 

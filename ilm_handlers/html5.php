@@ -378,12 +378,39 @@ class html5 implements ilm_handle {
       document.formEnvio.iassign_hascontent.value = iassignHasContent();
     }
 
+  // Scripted collaboration - message before submitting: asks the group panel (G.checkSubmit()) before a submission. Returns
+  // true when the submission must not go on now: the panel either explains why it is blocked, or calls 'proceed' once
+  // the server allows it (an allowance is valid for a few seconds, so the same submission is not checked twice). The
+  // server checks the rule again on the submission itself (locallib.php!get_answer()).
+  var iassignGateOkUntil = 0, iassignGatePending = false;
+  function iassignSubmitGate (proceed) {
+    var G = window.iassignGroup;
+    if (!G || typeof G.checkSubmit !== 'function' || Date.now() < iassignGateOkUntil) return false;
+    if (iassignGatePending) return true; // a second click while the server is still being asked
+    iassignGatePending = true;
+    var spinner = document.getElementById('spinner-loading');
+    if (spinner) spinner.style.visibility = 'visible';
+    G.checkSubmit(function (allowed) {
+      iassignGatePending = false;
+      if (!allowed) {
+        window.flagclick = false;
+        if (spinner) spinner.style.visibility = 'hidden';
+        return;
+        }
+      iassignGateOkUntil = Date.now() + 5000;
+      proceed();
+      });
+    return true;
+    }
+
   function jsAnalyseAnswer () { // this function will call the iLM function 'getEvaluation()'
     if (iassignAnswerUnloadable(window.frames[0].getAnswer())) {
       window.flagclick = false;
       alert(iassignStrIncompleteProgram);
       return false;
       }
+    if (iassignSubmitGate(jsAnalyseAnswer)) // scripted collaboration: message before submitting
+      return false;
     document.getElementById('spinner-loading').style.visibility = 'visible';
     setTimeout(function(){
       document.getElementById('spinner-loading').style.visibility = 'hidden';
@@ -438,6 +465,8 @@ class html5 implements ilm_handle {
       alert(iassignStrIncompleteProgram);
       return false;
       }
+    else if (iassignSubmitGate(function () { getEvaluationCallback(evaluation); })) // scripted collaboration: message before submitting
+      return false;
     else if (submissionbehavior == 1) { // iLM has no submition button, use the form one
       document.formEnvio.iLM_PARAM_ArchiveContent.value = strAnswer;
       document.formEnvio.iLM_PARAM_ActivityEvaluation.value = evaluationResult;
@@ -461,7 +490,10 @@ class html5 implements ilm_handle {
         window.flagclick = false;
         document.getElementById('spinner-loading').style.visibility = 'hidden';
         if (request.readyState === 4) {
-          if (request.status === 200) {
+          if (request.status === 409 && window.iassignGroup && typeof window.iassignGroup.onSubmitBlocked === 'function') {
+            // scripted collaboration: refused by the message rule - the answer was kept as a saved state
+            window.iassignGroup.onSubmitBlocked();
+          } else if (request.status === 200) {
             // group panel: a submission may unlock the teammates' versions (scripted collaboration)
             if (window.iassignGroup && typeof window.iassignGroup.refresh === 'function') window.iassignGroup.refresh();
             document.getElementById('check-message-success-submission').style.visibility = 'visible';
@@ -647,7 +679,8 @@ class html5 implements ilm_handle {
           $iassign .= "  <button class='btn btn-secondary' type='button' onClick='window.jsSaveState();' title='" .
             s(get_string('message_save_state_iassign', 'iassign')) . "'>" . get_string('save_state_iassign', 'iassign') . "</button>\n";
 
-        $iassign .= "  <button " . $disabled_button . " class='btn btn-primary' type='button' onClick='window.flagclick = true; window.jsAnalyseAnswer();' title='" .
+        // id: the group panel marks it (aria-disabled + explanation) while the message rule blocks the submission
+        $iassign .= "  <button " . $disabled_button . " id='iassign-submit-button' class='btn btn-primary' type='button' onClick='window.flagclick = true; window.jsAnalyseAnswer();' title='" .
           s(get_string('message_submit_iassign', 'iassign')) . "'>" . get_string('submit_iassign', 'iassign') . "</button>\n";
 
         $iassign .= "</div>\n<div class='iassign-action-status' role='status' aria-live='polite'>\n" .

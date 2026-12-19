@@ -2061,6 +2061,17 @@ silva1OriginalData () {
     $has_content = \mod_iassign\collab_script::effective_hascontent(optional_param('iassign_hascontent', 1, PARAM_INT), $was_unlocked);
     $submission_written = false;
 
+    // Scripted collaboration - message before submitting (collab_script::gate()): when a teammate already has a version,
+    // the student can only submit after sending a message to the pair in this activity after that version came to exist.
+    // Checked here too (not only in the browser); a refused submission is kept as a saved state, never lost.
+    $gate = null;
+    if ($script && $this->userid_iassign == $USER->id && !($iLM_PARAM_ArchiveContent == -1 || empty($iLM_PARAM_ArchiveContent))) {
+      $gate = $script->gate($statementid_current, $this->userid_iassign);
+      if ($gate['blocked'])
+        $this->iassign_submission_blocked($statementid_current, $iLM_PARAM_ArchiveContent, $has_content, $was_unlocked,
+          $gate, $submission_ajax == 1); // dies
+      }
+
     // If the activity is defined to store all submissions
     if ($this->activity->get_activity()->store_all_submissions == 1) {
       $activity_scale = $this->activity->get_activity()->grade; // get {iassign_statement}.grade (to be used to weighted the student grade from [0,1])
@@ -2353,9 +2364,14 @@ silva1OriginalData () {
       // Group submission: replicate this submission (and grade) to the other members of the student's group.
       $this->iassign_sync_group_submission($this->activity->get_activity()->id, $this->userid_iassign);
 
-      // Scripted collaboration: attempt without content / first attempt (unlocks the teammates' versions)
-      if ($script && $submission_written && $this->userid_iassign == $USER->id)
+      // Scripted collaboration: attempt without content / first attempt (unlocks the teammates' versions); a submission
+      // made while no teammate had a version (so the message rule did not apply) is recorded
+      if ($script && $submission_written && $this->userid_iassign == $USER->id) {
         $script->after_attempt($statementid_current, $this->userid_iassign, 'submit', $has_content, $was_unlocked);
+        if ($gate && $gate['haspeers'] && !$gate['peerversiontime'])
+          $this->group_collab()->trigger_event('submission_without_peer_version', $statementid_current, $statementid_current,
+            array('requiremessage' => $script->message_required() ? 1 : 0));
+        }
       } // if ($this->write_solution == 1)
 
     print $OUTPUT->footer();
@@ -2367,6 +2383,45 @@ silva1OriginalData () {
 
     die();
     } // function get_answer()
+
+
+  /// Scripted collaboration: a submission refused by the message rule (see get_answer() and collab_script::gate()).
+  //  The answer is kept as a saved state of the student - never lost: the activity reopens with it - and it counts as the
+  //  first attempt when it has content (after_attempt(), 'blockedsubmit'). Logs 'submission_blocked' (source 'server').
+  //  Replies 'BLOCKED' with HTTP 409 to a submission sent through AJAX ($ajax), otherwise a page that explains the rule
+  //  with a link back to the activity. Never returns.
+  function iassign_submission_blocked ($statementid, $content, $hascontent, $wasunlocked, $gate, $ajax) {
+    global $CFG, $OUTPUT;
+
+    $collab = $this->group_collab();
+    $reply = $collab->store_state($statementid, $this->userid_iassign, $content, $hascontent);
+    $collab->trigger_event('submission_blocked', $statementid, $statementid, array(
+      'source'          => 'server',
+      'peerversiontime' => (int) $gate['peerversiontime'],
+      'unlocked'        => $wasunlocked ? 1 : 0,
+      'stateid'         => ($reply['status'] == 'OK') ? (int) $reply['latest']['id'] : 0));
+    if ($reply['status'] == 'OK')
+      $collab->script()->after_attempt($statementid, $this->userid_iassign, 'blockedsubmit', $hascontent, $wasunlocked);
+
+    if ($ajax) {
+      while (ob_get_level() > 0)
+        ob_end_clean();
+      http_response_code(409);
+      header('Content-Type: text/plain; charset=utf-8');
+      echo 'BLOCKED';
+      die();
+      }
+
+    $names = $gate['peernames'] ? implode(', ', $gate['peernames']) : get_string('group_panel_someone', 'iassign');
+    $return = new moodle_url('/mod/iassign/view.php', array('id' => $this->cm->id, 'action' => 'view',
+      'iassign_current' => $statementid, 'userid_iassign' => $this->userid_iassign));
+    print $OUTPUT->header();
+    print $OUTPUT->notification(html_writer::tag('strong', get_string('group_gate_blocked_title', 'iassign')) . '<br>' .
+      s(get_string('group_gate_blocked_page', 'iassign', $names)), 'warning');
+    print html_writer::div(html_writer::link($return, get_string('group_gate_back', 'iassign'), array('class' => 'btn btn-primary')));
+    print $OUTPUT->footer();
+    die();
+    } // function iassign_submission_blocked($statementid, $content, $hascontent, $wasunlocked, $gate, $ajax)
 
 
   /// Asynchronous "save current state" of the activity: called by the "Save" button (see ilm_handlers/html5.php!jsSaveState()).
@@ -3298,12 +3353,14 @@ JS
                      'group_script_unlocked_live', 'group_script_new_version_live', 'group_history_unchanged',
                      'group_msg_you', 'group_msg_count', 'group_msg_sent', 'group_msg_error', 'group_msg_error_empty',
                      'group_msg_error_locked', 'group_msg_error_disabled', 'group_msg_error_nogroup',
-                     'group_msg_off_link', 'group_msg_off_nolink') as $key)
+                     'group_msg_off_link', 'group_msg_off_nolink', 'group_gate_unlocked', 'group_gate_locked',
+                     'group_gate_write', 'group_gate_save', 'group_gate_done') as $key)
         $strings[$key] = get_string($key, 'iassign');
       $strings['group_msg_error_toolong'] = get_string('group_msg_error_toolong', 'iassign', \mod_iassign\collab_script::MESSAGE_MAXLENGTH);
       $script = $collab->script();
       $script_config = array(
         'messages'  => $script->messages_enabled(), // pair message channel ({iassign}.collab_messages)
+        'requireMessage' => $script->message_required(), // message before submitting ({iassign}.collab_require_message)
         'maxLength' => \mod_iassign\collab_script::MESSAGE_MAXLENGTH,
         'starters'  => $script->starters()          // key => text of the button
         );
@@ -3340,7 +3397,11 @@ JS
       <p id="iassign-script-locked" class="small text-muted mb-0"' . (!empty($data['unlocked']) ? ' hidden' : '') . '>' .
         get_string('group_script_locked', 'iassign') . '</p>
       <ul id="iassign-script-peer-list" class="list-unstyled mb-0"></ul>
-    </section>' . $this->iassign_group_messages_html($script_config, !empty($data['unlocked'])) . '
+    </section>
+    <div id="iassign-gate" class="alert alert-warning mt-2 mb-0" hidden>
+      <p id="iassign-gate-text" class="mb-2"></p>
+      <button type="button" class="btn btn-sm btn-primary" id="iassign-gate-action"></button>
+    </div>' . $this->iassign_group_messages_html($script_config, !empty($data['unlocked'])) . '
     <div id="iassign-script-live" class="sr-only visually-hidden" role="status" aria-live="polite"></div>';
       }
     elseif ($mode == 'shared') {
@@ -3415,6 +3476,8 @@ JS
   .iassign-group-panel .iassign-msg-starters { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
   .iassign-group-panel .iassign-msg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: .5rem; margin-top: .35rem; }
+  /* "Submit" while the message rule blocks it: still focusable and clickable (the click explains why) */
+  .btn.iassign-btn-blocked { opacity: .65; cursor: not-allowed; }
 </style>
 <div id="iassign-group-panel" class="card mb-3 iassign-group-panel"' . ($mode == 'scripted' ? '' : ' aria-live="polite"') .
   ($start_hidden ? ' style="display: none;"' : '') . '>
@@ -3965,7 +4028,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
       renderMembers(data.members);
       othersOnline = data.members.some(function (m) { return !m.me && m.online; });
     }
-    if (scripted) { renderScript(data); renderMessages(data); return; }
+    if (scripted) { renderScript(data); renderMessages(data); renderGate(data.gate); return; }
     renderLatest(data.latest);
     el.lastSubmission.textContent = data.submission ? fill(S.group_panel_last_submission, { value: data.submission.timestr }) : '';
   }
@@ -4236,6 +4299,91 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     M.text.addEventListener('input', function () { updateCount(); });
     updateCount();
   }
+
+  // ---- message before submitting (collab_script::gate(), {iassign}.collab_require_message) ----
+  // When a teammate already has a version, "Submit" is marked (aria-disabled, explained by #iassign-gate-text) until the
+  // student sends a message to the pair. A click on it asks the server (G.checkSubmit(), used by html5.php) and, when
+  // blocked, brings the explanation and what to do: write the message or - before the first attempt, when the messages
+  // are still closed - save a version with content. The server checks the rule again on the submission itself.
+  var gateState = null; // the last gate from the server
+  function gateBlocked() { return !!(gateState && gateState.blocked); }
+  function markSubmit(blocked) {
+    var btn = $('iassign-submit-button');
+    if (!btn) return;
+    if (blocked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.setAttribute('aria-describedby', 'iassign-gate-text');
+      btn.classList.add('iassign-btn-blocked');
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.removeAttribute('aria-describedby');
+      btn.classList.remove('iassign-btn-blocked');
+    }
+  }
+  function renderGate(gate) {
+    if (!gate || !$('iassign-gate')) return;
+    gateState = gate;
+    var blocked = gateBlocked();
+    $('iassign-gate').hidden = !blocked;
+    if (blocked) {
+      var names = (gate.peernames && gate.peernames.length) ? gate.peernames.join(', ') : S.group_panel_someone;
+      $('iassign-gate-text').textContent = fill(gate.unlocked ? S.group_gate_unlocked : S.group_gate_locked, { value: names });
+      var action = $('iassign-gate-action');
+      action.textContent = gate.unlocked ? S.group_gate_write : S.group_gate_save;
+      action.hidden = !gate.unlocked && typeof window.jsSaveState !== 'function';
+    }
+    markSubmit(blocked);
+  }
+  function writeMessage() {
+    if (!M || !M.text || !M.area || M.area.hidden) return false;
+    M.text.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    M.text.focus({ preventScroll: true });
+    return true;
+  }
+  // The student tried to submit while blocked: the explanation comes to them
+  function showGate() {
+    var box = $('iassign-gate');
+    if (!box) return;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    announce($('iassign-gate-text').textContent);
+    if (!(gateState && gateState.unlocked && writeMessage())) $('iassign-gate-action').focus({ preventScroll: true });
+  }
+  if (scripted && $('iassign-gate-action'))
+    $('iassign-gate-action').addEventListener('click', function () {
+      if (gateState && gateState.unlocked) writeMessage();
+      else if (typeof window.jsSaveState === 'function') window.jsSaveState(); // first attempt: unlocks the messages
+    });
+  // Used by html5.php before a submission: done(true) = it may go on. Only defined when the rule applies, so that the
+  // other modes submit exactly as before.
+  if (scripted && cfg.script && cfg.script.requireMessage)
+    G.checkSubmit = function (done) {
+      // No answer (error, or none in 8 s): it goes on and the server decides on the submission itself
+      var answered = false;
+      function answer(allowed) { if (!answered) { answered = true; done(allowed); } }
+      var timeout = setTimeout(function () { answer(true); }, 8000);
+      api('gate', { attempt: 1 }).then(function (d) {   // attempt: a refusal is logged by the server
+        clearTimeout(timeout);
+        if (answered) return;
+        renderGate(d.gate);
+        if (d.gate.blocked) { showGate(); answer(false); } else answer(true);
+      }).catch(function () { clearTimeout(timeout); answer(true); });
+    };
+  // A message sent after the teammate's first version satisfies the rule right away
+  G.onMessageSent = function (m) {
+    if (gateBlocked() && m && m.time >= gateState.peerversiontime) {
+      gateState.blocked = false;
+      gateState.satisfied = true;
+      renderGate(gateState);
+      announce(S.group_gate_done);
+    }
+  };
+  // A submission sent through AJAX was refused by the server (html5.php, HTTP 409): the answer was kept as a saved state
+  G.onSubmitBlocked = function () {
+    api('gate', {}).then(function (d) { renderGate(d.gate); showGate(); }).catch(function () {});
+    if (!el.history.hidden) loadHistory();
+    G.refresh();
+  };
 
   // "With content": does the answer differ from the one the iLM returned right after loading? The baseline is read at
   // the student's first keyboard/mouse/touch interaction with the iLM, in the capture phase - before the iLM reacts to

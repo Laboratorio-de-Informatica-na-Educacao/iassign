@@ -19,6 +19,8 @@
  *   message - scripted collaboration (POST): sends message 'text' (plain text, at most collab_script::MESSAGE_MAXLENGTH
  *             characters) to the student's group; 'starter' = key of the sentence starter used ('' = none). Only with the
  *             channel on, for a member of a group and after the student's first attempt (logs 'group_message_sent')
+ *   gate    - scripted collaboration: may the student submit now (message before submitting, collab_script::gate())?
+ *             'attempt' = 1: the student clicked "Submit" - a refusal is logged ('submission_blocked', source 'client')
  *   restore - appends version 'stateid' as the newest state of the whole group ('direction' = back/forward, for the log)
  *   heartbeat - research: extends/starts the student's work session ('active' = 1 if keyboard/mouse was used)
  *   autosync  - research: logs the student's "Sync automatically" choice ('enabled', 'initial')
@@ -106,6 +108,20 @@ switch ($action) {
     // PARAM_RAW: plain text kept as typed (PARAM_TEXT would drop parts like "a<b"); it is only shown escaped
     $reply = $collab->script()->post_message($statement->id, $userid, required_param('text', PARAM_RAW),
       optional_param('starter', '', PARAM_ALPHA));
+    break;
+
+  case 'gate': // scripted collaboration: message before submitting - checked again by the server on the submission itself
+    if ($collab->mode() != \mod_iassign\group_collab::MODE_SCRIPT) {
+      $reply = array('status' => 'ERROR', 'error' => 'action');
+      break;
+      }
+    $gate = $collab->script()->gate($statement->id, $userid);
+    if ($gate['blocked'] && optional_param('attempt', 0, PARAM_INT))
+      $collab->trigger_event('submission_blocked', $statement->id, $statement->id, array(
+        'source'          => 'client',
+        'peerversiontime' => (int) $gate['peerversiontime'],
+        'unlocked'        => $gate['unlocked'] ? 1 : 0));
+    $reply = array('status' => 'OK', 'gate' => $gate);
     break;
 
   case 'restore': // 'direction': 'back' (older than the version the student had = restore) or 'forward' (newer = update)
