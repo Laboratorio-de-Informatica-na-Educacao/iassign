@@ -1,4 +1,4 @@
-iAssign version 3.0.17
+iAssign version 3.0.18
 ------------------------
 
 By iMatica/iMath - free interactive tools for teaching-learning Math
@@ -58,6 +58,34 @@ Note: This plugin is part of iAssign SET see more in https://moodle.org/plugins/
 
 
 .: What is news :.
+
+Version 3.0.18 (2026) - scripted collaboration:
+
+ - "Group mode" in the iAssign settings is now one choice: Individual, One submission shared by the group (the
+   3.0.17 group submission, unchanged) or Scripted collaboration. The new mode requires a grouping; the student's pair
+   is the group of the grouping (the one with the lowest id if there are more). Existing activities do not change.
+ - Scripted collaboration: each student has his/her own solution and grade; nothing is copied between teammates.
+   "Restore" works only on the student's own versions.
+ - Teammates' versions: after the first attempt (a saved version with content, or a submission with content) the group
+   panel shows the newest version of each teammate, read-only, beside the student's iLM. "With content" means the answer
+   differs from the one the iLM returned right after loading; after the first version with content every save and
+   submission counts as with content.
+ - Pair messages: a channel in the group panel, per activity and group, with five sentence starters (language strings).
+   It opens together with the teammates' versions. Teachers see the messages of every pair ("Pair messages" in the
+   reports menu, file group_messages.php).
+ - Message before submitting: when a teammate already has a version, the student can only submit after sending a
+   message to the pair after that version came to exist. The "Submit" button explains it; the server checks it again
+   and keeps a refused submission as a saved state. Without any teammate version the submission goes on (and is logged).
+ - Options of the mode: "Pair message channel" and "Require a message before submitting" (both on by default; the
+   second depends on the first). With the channel off the panel links to the Moodle group conversation, if there is one.
+ - iQuestion: parameter iLM_PARAM_ReadOnly=true shows an answer without letting it be changed or checked; used for the
+   teammates' versions and for the version history previews in every mode.
+ - Records for research: table {iassign_group_message}; fields {iassign_submission_state}.hascontent and
+   {iassign_submission}.contenttime; events "Message sent to the pair", "Teammates' versions unlocked", "Teammate's version
+   opened", "Submission blocked (no message to the pair)", "Submission before any teammate version" and "Attempt without
+   content", all with the group size and the group mode; "Activity opened" records whether the student has no group
+   or is alone in it (then he/she works as individual).
+ - Backup/restore of the new options, fields and messages; Privacy API for all the plugin's personal data.
 
 Version 3.0.13 to 3.0.17 (2026) - group activities:
 
