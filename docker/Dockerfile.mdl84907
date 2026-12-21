@@ -1,0 +1,48 @@
+# Alpine 3.22 with PHP 8.3.36 (patched against PHP2Shell) linked to system PCRE2 10.46 to reproduce MDL-84907.
+FROM docker.io/library/alpine:3.22
+
+# Install Apache, PHP 8.3 extensions required by Moodle 4.4, ICU data, and CLI helpers.
+RUN apk add --no-cache \
+        apache2 bash git icu-data-full util-linux \
+        php83 php83-apache2 php83-cli php83-ctype php83-curl php83-dom \
+        php83-exif php83-fileinfo php83-gd php83-iconv php83-intl \
+        php83-mbstring php83-mysqli php83-opcache php83-openssl php83-phar \
+        php83-session php83-simplexml php83-soap php83-sodium php83-tokenizer \
+        php83-xml php83-xmlreader php83-xmlwriter php83-zip php83-zlib \
+    && ln -sf /usr/bin/php83 /usr/local/bin/php \
+    && (getent group www-data >/dev/null || addgroup -S www-data) \
+    && (id www-data >/dev/null 2>&1 || adduser -S -D -H -G www-data www-data)
+
+# Configure PHP limits and keep upload progress disabled (PHP2Shell mitigation).
+RUN { \
+        echo "memory_limit = 512M"; \
+        echo "max_execution_time = 300"; \
+        echo "max_input_vars = 5000"; \
+        echo "session.upload_progress.enabled = Off"; \
+    } > /etc/php83/conf.d/zz-moodle-test.ini
+
+# Point Apache to /var/www/html running as www-data and provide an entrypoint shim for entrypoint.sh.
+RUN sed -i \
+        -e 's|^User .*|User www-data|' \
+        -e 's|^Group .*|Group www-data|' \
+        -e 's|^DocumentRoot .*|DocumentRoot "/var/www/html"|' \
+        -e 's|<Directory "/var/www/localhost/htdocs">|<Directory "/var/www/html">|' \
+        -e 's|^#ServerName .*|ServerName localhost:80|' \
+        -e 's|DirectoryIndex index.html|DirectoryIndex index.php index.html|' \
+        /etc/apache2/httpd.conf \
+    && printf '#!/bin/sh\nexec httpd -D FOREGROUND\n' > /usr/local/bin/moodle-docker-php-entrypoint \
+    && chmod +x /usr/local/bin/moodle-docker-php-entrypoint
+
+# Download the target Moodle release directly from the official repository.
+ARG MOODLE_REF=v4.4.7
+RUN rm -rf /var/www/html \
+    && git clone --depth 1 --branch "${MOODLE_REF}" https://github.com/moodle/moodle.git /var/www/html \
+    && rm -rf /var/www/html/.git \
+    && mkdir -p /var/www/moodledata /run/apache2 \
+    && chown -R www-data:www-data /var/www/html /var/www/moodledata /run/apache2
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+EXPOSE 80
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

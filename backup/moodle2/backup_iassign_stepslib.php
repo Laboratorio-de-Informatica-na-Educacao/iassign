@@ -120,7 +120,8 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
     $iassign = new backup_nested_element('iassign', array('id'), array('name',
       'course', 'intro', 'introformat', 'activity_group', 'grade',
       'timeavailable', 'timedue', 'preventlate', 'test', 'max_experiment',
-      'group_submission')); // group_submission: without it a duplicated/imported/restored group activity silently became individual
+      'group_submission', // group_submission: without it a duplicated/imported/restored group activity silently became individual
+      'collab_script', 'collab_messages', 'collab_require_message')); // 3.0.18: scripted collaboration and its options
 
     // It creates the tag "<statements>...</statements>" to each {iassign} element
     $statements = new backup_nested_element('statements');
@@ -154,7 +155,8 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
 
     // Each student submission (to each {iassign_statement}) : {iassign_submission}.iassign_statementid = {iassign_statement}.id
     $iassign_submission = new backup_nested_element('iassign_submission', array('id'), array('iassign_statementid',
-      'userid', 'timecreated', 'timemodified', 'grade', 'teacher', 'answer', 'experiment', 'status', 'previous_grade', 'authorid'));
+      'userid', 'timecreated', 'timemodified', 'grade', 'teacher', 'answer', 'experiment', 'status', 'previous_grade', 'authorid',
+      'contenttime')); // contenttime (3.0.18): first submission with content (scripted collaboration)
     //DEBUG foreach ($iassign_submission as $one_statement) $msg_ias .= " - " . $one_statement->id . "," . $one_statement->iassign_statementid .
     //DEBUG   "," . $one_statement->userid . "," . $one_statement->timecreated . "\n";
 
@@ -169,13 +171,21 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
     $iassign_submission_states = new backup_nested_element('iassign_submission_states');
 
     $iassign_submission_state = new backup_nested_element('iassign_submission_state', array('id'), array('iassign_statementid',
-      'userid', 'timecreated', 'answer', 'authorid'));
+      'userid', 'timecreated', 'answer', 'authorid', 'hascontent')); // hascontent (3.0.18): differs from the loaded answer
+
+    // Pair messages of the scripted collaboration ({iassign_group_message}, 3.0.18), per activity and group
+    $iassign_group_messages = new backup_nested_element('iassign_group_messages');
+    $iassign_group_message = new backup_nested_element('iassign_group_message', array('id'), array('iassign_statementid',
+      'groupid', 'userid', 'message', 'starter', 'timecreated'));
 
     $iassign->add_child($statements);
     $statements->add_child($statement);
 
     $statement->add_child($iassign_submission_states);
     $iassign_submission_states->add_child($iassign_submission_state);
+
+    $statement->add_child($iassign_group_messages);
+    $iassign_group_messages->add_child($iassign_group_message);
 
     $statement->add_child($iassign_submissions);
     $iassign_submissions->add_child($iassign_submission);
@@ -203,7 +213,11 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
       $iassign_submission->set_source_table('iassign_submission', array('iassign_statementid' => backup::VAR_PARENTID));
       $iassign_submission_comment->set_source_table('iassign_submission_comment', array('iassign_submissionid' => backup::VAR_PARENTID));
       $iassign_submission_state->set_source_table('iassign_submission_state', array('iassign_statementid' => backup::VAR_PARENTID));
+      $iassign_group_message->set_source_table('iassign_group_message', array('iassign_statementid' => backup::VAR_PARENTID), 'id ASC');
       }
+
+    $iassign_group_message->annotate_ids('user', 'userid');   // {iassign_group_message}.userid = {user}.id (author)
+    $iassign_group_message->annotate_ids('group', 'groupid'); // {iassign_group_message}.groupid = {groups}.id (the pair)
 
     $iassign_submission_state->annotate_ids('user', 'userid');   // {iassign_submission_state}.userid = {user}.id
     $iassign_submission_state->annotate_ids('user', 'authorid'); // {iassign_submission_state}.authorid = {user}.id (who saved)
@@ -213,17 +227,6 @@ class backup_iassign_activity_structure_step extends backup_activity_structure_s
     $iassign_submission->annotate_ids('user', 'teacher'); // {iassign_submission}.teacher = {user}.id
     $iassign_submission->annotate_ids('user', 'authorid'); // {iassign_submission}.authorid = {user}.id (who submitted)
     $iassign_submission_comment->annotate_ids('user', 'comment_authorid'); // {iassign_submission_comment}.comment_authorid = {user}.id
-
-    //DEBUG: See '/var/www/html/" . SAW . "/backup/util/structure/backup_nested_element.class.php ! public get_source_sql()"
-    /*/D*/ $sql_query = $statement->get_source_sql(); //DDD $testa = new backup_iassign_activity_structure_step("",""); //DDD
-    /*/D*/ $timeWrite = date('Y_m_d_H_i_s'); // Year_Month_Day_Hour_Minutes_Seconds
-    /*/D*/ echo "backup_iassign_stepslib.php: writeContentBIS 'backup_1_" . $timeWrite . ".txt'<br/>\n";
-    /*/D*/ $msgDstatement = "";
-    /*/D*/ foreach ($statement as $itemS) { $msgDstatement .= "[";
-    /*/D*/   foreach ($itemS as $item) $msgDstatement .= (string)$item . "; ";
-    /*/D*/   $msgDstatement .= "]"; }
-    /*/D*/ $msg = "backup_iassign_stepslib.php : backup::VAR_ACTIVITYID=" . backup::VAR_ACTIVITYID . ", set_source_sql(iassign_statement}\n" . $sql_query . "\n";
-    /*/D*/ writeContentBIS("", "", "backup_1_" . $timeWrite . ".txt", $msg . $msgDstatement); //DDD
 
     // Define file annotations: to table {files} (associated with {iassign_statement})
     $iassign->annotate_files('mod_iassign', 'exercise', null); // This file area hasn't itemid

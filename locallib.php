@@ -207,7 +207,7 @@ class iassign {
       $this->course = $COURSE;
       }
     else if (!$this->course = $DB->get_record('course', array('id' => $this->cm->course))) {
-      print_error('invalidid', 'iassign');
+      throw new \moodle_exception('invalidid', 'iassign');
       }
     $this->coursecontext = context_course::instance($this->course->id);
 
@@ -215,7 +215,7 @@ class iassign {
       $this->iassign = $iassign;
       }
     else if (!$this->iassign = $DB->get_record('iassign', array('id' => $this->cm->instance))) {
-      print_error('invalidid', 'iassign');
+      throw new \moodle_exception('invalidid', 'iassign');
       }
 
     $USER->context = context_module::instance($this->cm->id);
@@ -328,7 +328,10 @@ class iassign {
     //D $DB->delete_records("iassign_security", array("userid" => $USER->id, "view" => 1));
     //D $iassign_iLM_security = $DB->get_record("iassign_security", array("iassign_statementid" => $iassign_statementid));
     //D foreach ($iassign_iLM_security as $item) { echo $iassign_iLM_security->id . " ; " . $iassign_iLM_security->iassign_statementid . " ; " . $iassign_iLM_security->userid . " ; "  . $iassign_iLM_security->timecreated . " ; " .  $iassign_iLM_security->view . " ; " . $iassign_iLM_security->file . "<br/>\n"   }
-    $DB->delete_records("iassign_security", array("userid" => $USER->id, "iassign_statementid" => $iassign_statementid));
+    // Only clean security entries when a valid integer statement ID is present.
+    if ((int)$iassign_statementid > 0) {
+      $DB->delete_records("iassign_security", array("userid" => $USER->id, "iassign_statementid" => (int)$iassign_statementid));
+      }
     //D $iassign_iLM_security = $DB->get_record("iassign_security", array("iassign_statementid" => $iassign_statementid));
     //D if ($iassign_iLM_security) foreach ($iassign_iLM_security as $item) { echo $iassign_iLM_security->id . " ; " . $iassign_iLM_security->iassign_statementid . " ; " . $iassign_iLM_security->userid . " ; "  . $iassign_iLM_security->timecreated . " ; " .  $iassign_iLM_security->view . " ; " . $iassign_iLM_security->file . "<br/>\n"   }
     //D else echo "Apagou!<br/>";
@@ -339,7 +342,7 @@ class iassign {
 
   /// Execute the action from Moodle (move, make visible, register the exercise (teacher) or its answer (learner)...)
   function action () {
-    global $USER;
+    global $USER, $CFG;
     // action:
     // up - move up activity (mover atividade para cima)
     // down - move down activity (mover atividade para baixo)
@@ -413,7 +416,7 @@ class iassign {
       // Capabilities 'mod/iassign:editiassign' and 'mod/iassign:editiassign' are similar, the first one is more permissive
       // allowing 'teacher' (the second starts with 'editingteacher').
       // redirect(new moodle_url('/admin/index.php'));
-      print_error('accessdenied', 'admin', $CFG->wwwroot . "/" . $CFG->admin); // ./lang/en/admin.php: "Access denied"
+      throw new \moodle_exception('accessdenied', 'admin', $CFG->wwwroot . "/" . $CFG->admin); // ./lang/en/admin.php: "Access denied"
       exit; // additional security...
       // $this->userid_iassign = $USER->id;
       }
@@ -790,17 +793,20 @@ class iassign {
 
     // 'student' / 'exercise' also clear the saved states ("Save current state" drafts / version history): otherwise, after
     // clearing the submissions (e.g. between a pilot and the real study), students would reopen the activity on old drafts.
+    // The pair messages (scripted collaboration) go too: old messages would count for "message before submitting".
     if ($type == 'individual') {
       $DB->delete_records('iassign_allsubmissions', array('id' => $item));
     } elseif ($type == 'student') {
       $DB->delete_records('iassign_allsubmissions', array('userid' => $item, 'iassign_statementid' => $exercise));
       $DB->delete_records('iassign_submission_state', array('userid' => $item, 'iassign_statementid' => $exercise));
       $DB->delete_records('iassign_session', array('userid' => $item, 'iassign_statementid' => $exercise));
+      $DB->delete_records('iassign_group_message', array('userid' => $item, 'iassign_statementid' => $exercise));
     } elseif ($type == 'exercise') {
       $DB->delete_records('iassign_allsubmissions', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_submission_state', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_group_presence', array('iassign_statementid' => $item));
       $DB->delete_records('iassign_session', array('iassign_statementid' => $item));
+      $DB->delete_records('iassign_group_message', array('iassign_statementid' => $item));
       }
     }
 
@@ -1392,7 +1398,36 @@ class iassign {
           if (submissions[j].exerciseid == selected_exercises[actual_exercise]) {
             final_url = submissions[j].ilm;
             break;
-silva1OriginalData () {
+            }
+          }
+        final_url += "?iLM_PARAM_AssignmentURL=true&iLM_PARAM_Assignment=" + encodeURIComponent(student_answer) + "&iLM_PARAM_TeacherAutoEval=true";
+        actual_answer_url = student_answer;
+
+        window.frames["ifrm"].location=final_url;
+        }
+      }
+
+    var break_student = -1;
+    var break_exercise = -1;
+
+    function verifyBreak () {
+      if (actual_student == break_student && actual_exercise == break_exercise) {
+        postResultAutoEval(-6);
+        break_student = -1;
+        break_exercise = -1;
+        return;
+      } else {
+        break_student = actual_student;
+        break_exercise = actual_exercise;
+        }
+      }
+
+    // Called by the iLM to fetch the student answer URL and original activity data during re-evaluation.
+    function getStudentAnswerURL () {
+      return actual_answer_url;
+      }
+
+    function getAutoEvalOriginalData () {
       return original_propositions[actual_exercise];
       }
 
@@ -1753,7 +1788,7 @@ silva1OriginalData () {
       if ($answer_array==NULL) {
         //x print_error('invalidid', 'iassign'); // $string['invalidid'] = 'Invalid ID';
         // print($OUTPUT->notification(get_string('error_view_ilm', 'iassign'), 'notifyproblem')); --- other option, to present msg a frame (on the same page)
-        print_error('error_view_ilm', 'iassign'); // Error: exercise file not found. Inform the teacher of the course.  
+        throw new \moodle_exception('error_view_ilm', 'iassign'); // Error: exercise file not found. Inform the teacher of the course.  
         exit;
         }
       $f1_obj = $answer_array[0]; // regular 'filename'
@@ -1786,11 +1821,11 @@ silva1OriginalData () {
         if (!$DB->update_record("iassign_statement", $new_iassign_statement)) {
           // print_error('error_update_move_iassign', 'iassign');
           // print($OUTPUT->notification(get_string('error_add_ilm_zip', 'iassign'), 'notifyproblem'));
-          print_error('error_file_dupl_1', 'iassign'); // Error: it was not possible to duplicate this file, perhaps it already exists!
+          throw new \moodle_exception('error_file_dupl_1', 'iassign'); // Error: it was not possible to duplicate this file, perhaps it already exists!
           }
         } // if ($f1_obj!=null) - f1_obj in {files}
       else { //DEBUG 
-        print_error('error_file_not_exists', 'iassign'); // '<font color="red">Error: file not existing!!</font>'
+        throw new \moodle_exception('error_file_not_exists', 'iassign'); // '<font color="red">Error: file not existing!!</font>'
         }
 
       } //  if ($new_iassign_statement_id = $DB->insert_record("iassign_statement", $new_iassign_statement))
@@ -1926,6 +1961,7 @@ silva1OriginalData () {
             get_string('comment_not_answer_this', 'iassign') // 'Do not answer this message'
             );
           $message = new \core\message\message();
+          $message->courseid = $this->course->id;
           $message->component = 'mod_iassign';
           $message->name = 'message';
           $message->userfrom = core_user::get_noreply_user();
@@ -1962,6 +1998,7 @@ silva1OriginalData () {
           'action' => 'view',
           'iassign_current' => $this->activity->get_activity()->id));
       $message = new \core\message\message();
+      $message->courseid = $this->course->id;
       $message->component = 'mod_iassign';
       $message->name = 'message';
       $message->userfrom = core_user::get_noreply_user();
@@ -1991,6 +2028,7 @@ silva1OriginalData () {
           get_string('comment_not_answer_this', 'iassign') // 'Do not answer this message'
           );
         $message = new \core\message\message();
+        $message->courseid = $this->course->id;
         $message->component = 'mod_iassign';
         $message->name = 'message';
         $message->userfrom = core_user::get_noreply_user();
@@ -2047,6 +2085,27 @@ silva1OriginalData () {
     // $return_get_answer = optional_param('return_get_answer', 0, PARAM_INT);
     $return_get_answer = optional_param('return_get_answer', 1, PARAM_INT); // if 1 then register new submission even if the grade is reduced from 1.0 to any lower value
     $msg = '';
+
+    // Scripted collaboration ("Colaboração com roteiro", classes/collab_script.php): does this submission have content
+    // (the answer differs from the one the iLM returned right after loading, measured by the group panel; 1 = unknown)?
+    // Once the student has a version with content every submission counts as with content. Only a submission with
+    // content unlocks the teammates' versions; one without content is stored and graded as usual. Other modes: always 1.
+    $statementid_current = (int) $this->activity->get_activity()->id;
+    $script = ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT) ? $this->group_collab()->script() : null;
+    $was_unlocked = $script ? $script->is_unlocked($statementid_current, $this->userid_iassign) : true;
+    $has_content = \mod_iassign\collab_script::effective_hascontent(optional_param('iassign_hascontent', 1, PARAM_INT), $was_unlocked);
+    $submission_written = false;
+
+    // Scripted collaboration - message before submitting (collab_script::gate()): when a teammate already has a version,
+    // the student can only submit after sending a message to the pair in this activity after that version came to exist.
+    // Checked here too (not only in the browser); a refused submission is kept as a saved state, never lost.
+    $gate = null;
+    if ($script && $this->userid_iassign == $USER->id && !($iLM_PARAM_ArchiveContent == -1 || empty($iLM_PARAM_ArchiveContent))) {
+      $gate = $script->gate($statementid_current, $this->userid_iassign);
+      if ($gate['blocked'])
+        $this->iassign_submission_blocked($statementid_current, $iLM_PARAM_ArchiveContent, $has_content, $was_unlocked,
+          $gate, $submission_ajax == 1); // dies
+      }
 
     // If the activity is defined to store all submissions
     if ($this->activity->get_activity()->store_all_submissions == 1) {
@@ -2194,9 +2253,12 @@ silva1OriginalData () {
     // Insert new entry to {iassign_statement} or update it
     if ($this->write_solution == 1) {
       $timenow = time();
-      // Research: submission events carry the activity and the group size (1 = individual condition)
+      // Research: submission events carry the activity, the group size (1 = individual condition) and the group mode
       $event_other = array('iassign_statementid' => (int) $this->activity->get_activity()->id,
-                           'groupsize' => count($this->iassign_group_members($this->userid_iassign)));
+                           'groupsize' => $this->group_collab()->group_size($this->userid_iassign),
+                           'groupmode' => $this->group_collab()->mode());
+      if ($script)
+        $event_other['hascontent'] = $has_content;
 
       // New record to table {iassign_submission}
       if (!$iassign_submission) {
@@ -2212,11 +2274,13 @@ silva1OriginalData () {
         $newentry->grade = round($iLM_PARAM_RealGrade * $activity_scale, 2); // iLM must return through 'getEvaluation()' a value between 0 and 1
         $newentry->status = $status;
         $newentry->authorid = $USER->id; // who clicked "Submit" (copied to the group by iassign_sync_group_submission())
+        $newentry->contenttime = $has_content ? $timenow : 0; // first submission with content (see collab_script)
         $newentry->experiment = 1;
 
         if (!$newentry->id = $DB->insert_record("iassign_submission", $newentry)) {
-          print_error('error_insert', 'iassign');
+          throw new \moodle_exception('error_insert', 'iassign');
         } else {
+          $submission_written = true;
           // Trigger module viewed event.
           $event = \mod_iassign\event\submission_created::create(array(
             'objectid' => $this->iassign->id,
@@ -2240,14 +2304,16 @@ silva1OriginalData () {
         $newentry->grade = round($iLM_PARAM_RealGrade * $activity_scale, 2); // iLM must return through 'getEvaluation()' a value between 0 and 1
         $newentry->status = $status;
         $newentry->authorid = $USER->id; // who clicked "Submit" (copied to the group by iassign_sync_group_submission())
+        $newentry->contenttime = !empty($iassign_submission->contenttime) ? $iassign_submission->contenttime : ($has_content ? $timenow : 0);
         $newentry->experiment = $iassign_submission->experiment + 1;
         if (!$DB->update_record("iassign_submission", $newentry)) {
-          print_error('error_update', 'iassign');
+          throw new \moodle_exception('error_update', 'iassign');
           //D depurar...
           //D $stringAux = "ia.class.php: ".$iLM_PARAM_ArchiveContent."<br/> ".utf8_encode($iLM_PARAM_ArchiveContent)."<br/>".utf8_encode(utf8_encode($iLM_PARAM_ArchiveContent))."<br/>";
           //D $fp = fopen("teste1.txt","w");
           //D fwrite($fp,$stringAux);
         } else {
+          $submission_written = true;
           // Trigger module viewed event.
           $event = \mod_iassign\event\submission_updated::create(array(
             'objectid' => $this->iassign->id,
@@ -2273,10 +2339,12 @@ silva1OriginalData () {
           $newentry->grade = round($iLM_PARAM_RealGrade * $activity_scale, 2); // iLM must return through 'getEvaluation()' a value between 0 and 1
           $newentry->status = $status;
           $newentry->authorid = $USER->id; // who clicked "Submit" (copied to the group by iassign_sync_group_submission())
+          $newentry->contenttime = !empty($iassign_submission->contenttime) ? $iassign_submission->contenttime : ($has_content ? $timenow : 0);
           $newentry->experiment = $iassign_submission->experiment + 1;
           if (!$DB->update_record("iassign_submission", $newentry))
-            print_error('error_update', 'iassign');
+            throw new \moodle_exception('error_update', 'iassign');
           else {
+            $submission_written = true;
             $event = \mod_iassign\event\submission_updated::create(array(
               'objectid' => $this->iassign->id,
               'context' => $this->context,
@@ -2330,6 +2398,15 @@ silva1OriginalData () {
 
       // Group submission: replicate this submission (and grade) to the other members of the student's group.
       $this->iassign_sync_group_submission($this->activity->get_activity()->id, $this->userid_iassign);
+
+      // Scripted collaboration: attempt without content / first attempt (unlocks the teammates' versions); a submission
+      // made while no teammate had a version (so the message rule did not apply) is recorded
+      if ($script && $submission_written && $this->userid_iassign == $USER->id) {
+        $script->after_attempt($statementid_current, $this->userid_iassign, 'submit', $has_content, $was_unlocked);
+        if ($gate && $gate['haspeers'] && !$gate['peerversiontime'])
+          $this->group_collab()->trigger_event('submission_without_peer_version', $statementid_current, $statementid_current,
+            array('requiremessage' => $script->message_required() ? 1 : 0));
+        }
       } // if ($this->write_solution == 1)
 
     print $OUTPUT->footer();
@@ -2341,6 +2418,45 @@ silva1OriginalData () {
 
     die();
     } // function get_answer()
+
+
+  /// Scripted collaboration: a submission refused by the message rule (see get_answer() and collab_script::gate()).
+  //  The answer is kept as a saved state of the student - never lost: the activity reopens with it - and it counts as the
+  //  first attempt when it has content (after_attempt(), 'blockedsubmit'). Logs 'submission_blocked' (source 'server').
+  //  Replies 'BLOCKED' with HTTP 409 to a submission sent through AJAX ($ajax), otherwise a page that explains the rule
+  //  with a link back to the activity. Never returns.
+  function iassign_submission_blocked ($statementid, $content, $hascontent, $wasunlocked, $gate, $ajax) {
+    global $CFG, $OUTPUT;
+
+    $collab = $this->group_collab();
+    $reply = $collab->store_state($statementid, $this->userid_iassign, $content, $hascontent);
+    $collab->trigger_event('submission_blocked', $statementid, $statementid, array(
+      'source'          => 'server',
+      'peerversiontime' => (int) $gate['peerversiontime'],
+      'unlocked'        => $wasunlocked ? 1 : 0,
+      'stateid'         => ($reply['status'] == 'OK') ? (int) $reply['latest']['id'] : 0));
+    if ($reply['status'] == 'OK')
+      $collab->script()->after_attempt($statementid, $this->userid_iassign, 'blockedsubmit', $hascontent, $wasunlocked);
+
+    if ($ajax) {
+      while (ob_get_level() > 0)
+        ob_end_clean();
+      http_response_code(409);
+      header('Content-Type: text/plain; charset=utf-8');
+      echo 'BLOCKED';
+      die();
+      }
+
+    $names = $gate['peernames'] ? implode(', ', $gate['peernames']) : get_string('group_panel_someone', 'iassign');
+    $return = new moodle_url('/mod/iassign/view.php', array('id' => $this->cm->id, 'action' => 'view',
+      'iassign_current' => $statementid, 'userid_iassign' => $this->userid_iassign));
+    print $OUTPUT->header();
+    print $OUTPUT->notification(html_writer::tag('strong', get_string('group_gate_blocked_title', 'iassign')) . '<br>' .
+      s(get_string('group_gate_blocked_page', 'iassign', $names)), 'warning');
+    print html_writer::div(html_writer::link($return, get_string('group_gate_back', 'iassign'), array('class' => 'btn btn-primary')));
+    print $OUTPUT->footer();
+    die();
+    } // function iassign_submission_blocked($statementid, $content, $hascontent, $wasunlocked, $gate, $ajax)
 
 
   /// Asynchronous "save current state" of the activity: called by the "Save" button (see ilm_handlers/html5.php!jsSaveState()).
@@ -2358,6 +2474,8 @@ silva1OriginalData () {
     $content = optional_param('iLM_PARAM_ArchiveContent', NULL, PARAM_RAW); // same param name/format used by get_answer()
     $base_time = optional_param('base_time', -1, PARAM_INT); // timecreated of the state this page is working over (-1: do not check)
     $force = optional_param('force', 0, PARAM_INT);          // 1: overwrite even if a teammate saved a newer state
+    // Scripted collaboration: 1 = the content differs from what the iLM returned right after loading (1 = unknown)
+    $hascontent = optional_param('hascontent', 1, PARAM_INT) ? 1 : 0;
 
     if (!confirm_sesskey())
       $this->iassign_json_reply(array('status' => 'ERROR', 'error' => 'sesskey'));
@@ -2369,7 +2487,8 @@ silva1OriginalData () {
     if (!$statement)
       $this->iassign_json_reply(array('status' => 'ERROR', 'error' => 'activity'));
 
-    $this->iassign_json_reply($this->group_collab()->save_state($statement->id, $this->userid_iassign, $content, $base_time, (bool) $force));
+    $this->iassign_json_reply($this->group_collab()->save_state($statement->id, $this->userid_iassign, $content, $base_time,
+      (bool) $force, $hascontent));
     } // function save_state()
 
 
@@ -2495,7 +2614,7 @@ silva1OriginalData () {
       }
     $zip_filename = $directory . 'package_iassign_' . $username . strtolower($iassign_block_name) . '_' . $current_date . '.zip';
     if (!is_writable($directory)) { // send a highlighted message!
-      print_error('error_answer_export_dir', 'iassign'); // Error: the target directory has no permission! Please, send this message to the Moodle admin!
+      throw new \moodle_exception('error_answer_export_dir', 'iassign'); // Error: the target directory has no permission! Please, send this message to the Moodle admin!
       exit; // just in case
       }
 
@@ -2539,7 +2658,7 @@ silva1OriginalData () {
             $vet_student_content[] = $student_content;
             }
           else { // send a highlighted message!
-            print_error('error_answer_export_file', 'iassign'); // Error: fail to insert content to the file
+            throw new \moodle_exception('error_answer_export_file', 'iassign'); // Error: fail to insert content to the file
             exit; // just in case
             }
           }
@@ -2573,7 +2692,7 @@ silva1OriginalData () {
 
     $newentry->teacher = $USER->id;
     if (!$DB->update_record('iassign_submission', $newentry))
-      print_error('error_update', 'iassign');
+      throw new \moodle_exception('error_update', 'iassign');
     else {
       // Trigger module viewed event.
       $event = \mod_iassign\event\submission_updated::create(array(
@@ -2602,7 +2721,7 @@ silva1OriginalData () {
       $newentry->grade = optional_param('return_grade', 0, PARAM_INT);
       $newentry->teacher = $USER->id;
       if (!$DB->update_record('iassign_submission', $newentry))
-        print_error('error_update', 'iassign');
+        throw new \moodle_exception('error_update', 'iassign');
       else {
         // Trigger module viewed event.
         $event = \mod_iassign\event\submission_updated::create(array(
@@ -3094,13 +3213,14 @@ silva1OriginalData () {
     //1 $grade = $DB->get_records('iassign_statement', array('iassignid' => $iassignid, 'type_iassign' => 3)); //1
     //1 $sum_grade = 0; //1
     //1 foreach ($grade as $tmp) { $sum_grade += $tmp->grade; } //1
-    //2 Solution 2
-    $array_sum_grade = $DB->get_records_sql("SELECT SUM(grade) as total FROM {iassign_statement} s WHERE s.iassignid = '$iassignid' AND s.type_iassign=3"); //2
-    //2 foreach ($array_sum_grade as $array_item) { $sum_grade = $array_item->total; break; } // nao necessario, basta 'key(...)' abaixo
-    if (key($array_sum_grade))
-      $sum_grade = key($array_sum_grade); //2
-    else
-      $sum_grade = 0; //2
+    // Use get_field_sql to avoid PHP 8 float-to-int array key truncation on decimal grades.
+    $sum_grade = $DB->get_field_sql(
+      "SELECT SUM(grade) FROM {iassign_statement} WHERE iassignid = :iassignid AND type_iassign = 3",
+      array('iassignid' => $iassignid)
+    );
+    if (!$sum_grade) {
+      $sum_grade = 0;
+      }
 
     $grade_iassign = $DB->get_record("iassign", array("id" => $iassignid));
     $grades = NULL;
@@ -3123,7 +3243,8 @@ silva1OriginalData () {
 
   /// Group submission support (see version.php: "one submission shared by all members of the student's group").
   //  Returns the list of userids that must share the same submission as $userid in this iAssign instance.
-  //  When group submission is disabled, or the student belongs to no group, returns array($userid).
+  //  When group submission is disabled (individual activity or scripted collaboration), or the student belongs to no
+  //  group, returns array($userid).
   //  The logic is in classes/group_collab.php (also used by the AJAX endpoint group_ajax.php).
   function iassign_group_members ($userid) {
     return $this->group_collab()->member_ids($userid);
@@ -3132,7 +3253,7 @@ silva1OriginalData () {
 
   /// Research instrumentation of the activity page - IDENTICAL in the individual and in the group condition, so the
   //  engagement indicators of both conditions are measured the same way (it shows nothing to the student):
-  //  - logs the event 'activity_opened' (which exercise, group size)
+  //  - logs the event 'activity_opened' (which exercise, group size, group mode, group status)
   //  - starts a work session ({iassign_session}) and keeps it alive with a heartbeat to group_ajax.php every
   //    group_collab::HEARTBEAT_MS while the page is visible; a hidden tab (or a closed page) sends nothing, so the
   //    session ends after group_collab::SESSION_GAP_SECONDS. Each heartbeat tells if keyboard/mouse were used since the
@@ -3144,7 +3265,9 @@ silva1OriginalData () {
       return '';
 
     $collab = $this->group_collab();
-    $collab->trigger_event('activity_opened', $iassign_statement->id, $iassign_statement->id);
+    // groupstatus: a student without a group (or alone in it) in a group activity works as individual - recorded here
+    $collab->trigger_event('activity_opened', $iassign_statement->id, $iassign_statement->id,
+      array('groupstatus' => $collab->group_status($USER->id)));
     $collab->heartbeat_session($iassign_statement->id, $USER->id, 0);
 
     $config = array(
@@ -3202,19 +3325,24 @@ JS
     // Same parameters as ilm_handlers/html5.php!build_ilm_tags(type "activity"); the version URL is appended by the panel JS
     return array(
       // lang: 2 letters, as html5.php sends it (iVProg does not know "pt_br" and shows its loading error)
-      'url'    => $ilm->file_jar . $ilm->file_class . '?1=1&iLM_PARAM_AssignmentURL=true&iLM_PARAM_SendAnswer=false&lang=' .
+      // iLM_PARAM_ReadOnly: an iLM that supports it (iQuestion) shows the version without letting it be changed or checked
+      'url'    => $ilm->file_jar . $ilm->file_class . '?1=1&iLM_PARAM_AssignmentURL=true&iLM_PARAM_SendAnswer=false&iLM_PARAM_ReadOnly=true&lang=' .
                   substr(current_language(), 0, 2),
       'height' => max(400, (int) $ilm->height)
       );
     }
 
 
-  /// Group / versions panel, printed above the iLM:
-  //  - group activity (student with teammates): members with presence (who has the activity open now), who saved the
-  //    most recent state and when, last submission, "Sync automatically"; polls group_ajax.php (every few seconds while
-  //    a teammate is online) and warns/reloads when a teammate saves a newer state; cooperates with
-  //    html5.php!jsSaveState() ('base_time' / 'CONFLICT')
-  //  - any activity with saved states: "Version history" - list of saved states (who/when) with "Restore"
+  /// Group / versions panel, printed above the iLM (config 'mode'):
+  //  - 'shared' - one submission shared by the group (student with teammates): members with presence (who has the
+  //    activity open now), who saved the most recent state and when, last submission, "Sync automatically"; polls
+  //    group_ajax.php (every few seconds while a teammate is online) and warns/reloads when a teammate saves a newer
+  //    state; cooperates with html5.php!jsSaveState() ('base_time' / 'CONFLICT')
+  //  - 'scripted' - scripted collaboration (student with teammates, see classes/collab_script.php): members with
+  //    presence and, after the student's first attempt, the newest version of each teammate, read only, beside the
+  //    student's screen; measures whether a save/submission has content (G.hasContent())
+  //  - any activity with saved states ('solo' when there is no teammate): "Version history" - list of the student's
+  //    saved states (who/when) with "Restore"
   //  @param $iassign_statement the activity being shown
   //  @param $base_time timecreated of the content loaded in the iLM (0 = teacher's template / nothing saved)
   function iassign_group_panel ($iassign_statement, $base_time) {
@@ -3224,7 +3352,11 @@ JS
       return '';
 
     $collab = $this->group_collab();
-    $is_group = count($collab->member_ids($USER->id)) > 1;
+    $scripted = ($collab->mode() == \mod_iassign\group_collab::MODE_SCRIPT);
+    // Scripted collaboration: the group part of the panel needs a teammate - a student without a group, or alone in it,
+    // works as individual (only the version history)
+    $is_group = $scripted ? (bool) $collab->script()->peer_ids($USER->id) : (count($collab->member_ids($USER->id)) > 1);
+    $mode = !$is_group ? 'solo' : ($scripted ? 'scripted' : 'shared');
     // Alone and nothing saved yet: nothing to show for now, but the panel is printed hidden so that the first
     // "Save" can reveal the version history right away (see G.onSaved()), without reloading the page.
     $start_hidden = !$is_group && !$collab->latest_state($iassign_statement->id, $USER->id);
@@ -3232,7 +3364,8 @@ JS
     $data = null;
     if ($is_group) {
       $collab->heartbeat($iassign_statement->id, $USER->id); // online right away for the teammates
-      $data = $collab->status_data($iassign_statement->id, $USER->id);
+      $data = $scripted ? $collab->script()->status($iassign_statement->id, $USER->id)
+                        : $collab->status_data($iassign_statement->id, $USER->id);
       }
 
     $strings = array();
@@ -3249,9 +3382,29 @@ JS
     foreach (array('group_accept' => 'Aceitar esta versão',
                    'group_compare_mine' => 'Sua tela - você pode continuar editando') as $key => $fallback)
       $strings[$key] = get_string_manager()->string_exists($key, 'iassign') ? get_string($key, 'iassign') : $fallback;
+    $script_config = null;
+    if ($mode == 'scripted') {
+      foreach (array('group_script_peer_saved', 'group_script_peer_submitted', 'group_script_peer_noversion',
+                     'group_script_view_peer', 'group_script_peer_title', 'group_script_peer_readonly',
+                     'group_script_unlocked_live', 'group_script_new_version_live', 'group_history_unchanged',
+                     'group_msg_you', 'group_msg_count', 'group_msg_sent', 'group_msg_error', 'group_msg_error_empty',
+                     'group_msg_error_locked', 'group_msg_error_disabled', 'group_msg_error_nogroup',
+                     'group_msg_off_link', 'group_msg_off_nolink', 'group_gate_unlocked', 'group_gate_locked',
+                     'group_gate_write', 'group_gate_save', 'group_gate_done') as $key)
+        $strings[$key] = get_string($key, 'iassign');
+      $strings['group_msg_error_toolong'] = get_string('group_msg_error_toolong', 'iassign', \mod_iassign\collab_script::MESSAGE_MAXLENGTH);
+      $script = $collab->script();
+      $script_config = array(
+        'messages'  => $script->messages_enabled(), // pair message channel ({iassign}.collab_messages)
+        'requireMessage' => $script->message_required(), // message before submitting ({iassign}.collab_require_message)
+        'maxLength' => \mod_iassign\collab_script::MESSAGE_MAXLENGTH,
+        'starters'  => $script->starters()          // key => text of the button
+        );
+      }
 
     $config = array(
       'group'     => $is_group,
+      'mode'      => $mode,
       'ajaxUrl'   => $CFG->wwwroot . '/mod/iassign/group_ajax.php?cmid=' . $this->cm->id . '&statementid=' . $iassign_statement->id .
                      '&sesskey=' . sesskey(),
       'reloadUrl' => $CFG->wwwroot . '/mod/iassign/view.php?id=' . $this->cm->id . '&iassign_current=' . $iassign_statement->id .
@@ -3261,13 +3414,33 @@ JS
       'pollSlow'  => \mod_iassign\group_collab::POLL_SLOW_MS,
       'preview'   => $this->iassign_version_preview_config($iassign_statement),
       'data'      => $data,
+      'script'    => $script_config,
       'autosync'  => (bool) get_user_preferences(\mod_iassign\group_collab::AUTOSYNC_PREF, 1), // saved in the account, see group_ajax.php
       'str'       => $strings
       );
 
-    if ($is_group) {
+    if ($is_group)
       $title = '<i class="fa fa-users" aria-hidden="true"></i> <strong>' . get_string('group_panel_title', 'iassign') . '</strong>' .
         ($data['groups'] ? ' <span class="text-muted small">(' . s(implode(', ', $data['groups'])) . ')</span>' : '');
+    if ($mode == 'scripted') {
+      // Teammates' versions (filled by the panel JS); before the first attempt, only the explanation of when they appear.
+      // The panel is not a live region (it refreshes constantly): important news go to #iassign-script-live.
+      $autosync = '';
+      $body = '
+    <ul id="iassign-group-members" class="list-unstyled d-flex flex-wrap my-2" style="gap: .5rem;"></ul>
+    <section class="iassign-script-section" aria-labelledby="iassign-script-peers-title">
+      <h3 class="h6 mt-2 mb-1" id="iassign-script-peers-title">' . get_string('group_script_peers', 'iassign') . '</h3>
+      <p id="iassign-script-locked" class="small text-muted mb-0"' . (!empty($data['unlocked']) ? ' hidden' : '') . '>' .
+        get_string('group_script_locked', 'iassign') . '</p>
+      <ul id="iassign-script-peer-list" class="list-unstyled mb-0"></ul>
+    </section>
+    <div id="iassign-gate" class="alert alert-warning mt-2 mb-0" hidden>
+      <p id="iassign-gate-text" class="mb-2"></p>
+      <button type="button" class="btn btn-sm btn-primary" id="iassign-gate-action"></button>
+    </div>' . $this->iassign_group_messages_html($script_config, !empty($data['unlocked'])) . '
+    <div id="iassign-script-live" class="sr-only visually-hidden" role="status" aria-live="polite"></div>';
+      }
+    elseif ($mode == 'shared') {
       $autosync = '
         <div class="form-check form-switch small mb-0" title="' . s(get_string('group_autosync_help', 'iassign')) . '">
           <input class="form-check-input" type="checkbox" id="iassign-group-autosync">
@@ -3279,7 +3452,7 @@ JS
     <div id="iassign-group-lastsubmission" class="small text-muted"></div>
     <div class="small text-muted mt-1">' . get_string('group_panel_help', 'iassign') . '</div>';
       }
-    else {
+    else { // 'solo'
       $title = '<i class="fa fa-history" aria-hidden="true"></i> <strong>' . get_string('group_panel_title_solo', 'iassign') . '</strong>';
       $autosync = '';
       $body = '';
@@ -3326,8 +3499,23 @@ JS
     border-radius: 8px; overflow: hidden;
     outline: 2px solid var(--bs-primary, #0f6cbf); background: #fff; }
   .iassign-compare-pane iframe { display: block; width: 100%; border: 0; }
+  /* Scripted collaboration: teammates\' versions */
+  .iassign-group-panel .iassign-script-peer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+    padding: .25rem 0; font-size: .875rem; }
+  .iassign-version-body iframe.is-readable { pointer-events: auto; } /* a teammate\'s version: readable by keyboard/screen reader */
+  .iassign-group-panel .iassign-msg-list { list-style: none; margin: 0 0 .5rem; padding: 0; max-height: 16rem; overflow-y: auto;
+    display: flex; flex-direction: column; gap: .4rem; }
+  .iassign-group-panel .iassign-msg { max-width: 85%; padding: .35rem .6rem; border-radius: .6rem; font-size: .875rem;
+    background: var(--bs-secondary-bg, #f1f3f5); align-self: flex-start; overflow-wrap: anywhere; }
+  .iassign-group-panel .iassign-msg.is-mine { align-self: flex-end; background: var(--bs-primary-bg-subtle, #e7f1ff); }
+  .iassign-group-panel .iassign-msg-meta { font-size: .75rem; color: var(--bs-secondary-color, #6c757d); }
+  .iassign-group-panel .iassign-msg-starters { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+  .iassign-group-panel .iassign-msg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .5rem; margin-top: .35rem; }
+  /* "Submit" while the message rule blocks it: still focusable and clickable (the click explains why) */
+  .btn.iassign-btn-blocked { opacity: .65; cursor: not-allowed; }
 </style>
-<div id="iassign-group-panel" class="card mb-3 iassign-group-panel" aria-live="polite"' .
+<div id="iassign-group-panel" class="card mb-3 iassign-group-panel"' . ($mode == 'scripted' ? '' : ' aria-live="polite"') .
   ($start_hidden ? ' style="display: none;"' : '') . '>
   <div class="card-body p-3">
     <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: .5rem;">
@@ -3348,7 +3536,7 @@ JS
   <div class="iassign-version-dialog" role="dialog" aria-modal="true" aria-labelledby="iassign-version-title">
     <header>
       <div><strong id="iassign-version-title"></strong>
-        <div class="small text-muted">' . get_string('group_preview_readonly', 'iassign') . '</div></div>
+        <div class="small text-muted" id="iassign-version-note">' . get_string('group_preview_readonly', 'iassign') . '</div></div>
       <button type="button" class="btn-close" id="iassign-version-x" aria-label="' . s(get_string('group_close', 'iassign')) . '"></button>
     </header>
     <div class="iassign-version-body" id="iassign-version-body"></div>
@@ -3365,6 +3553,53 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
 ';
     return $html;
     } // function iassign_group_panel($iassign_statement, $base_time)
+
+
+  /// Scripted collaboration: the "messages" section of the group panel (filled by the panel JS).
+  //  - channel on: the pair messages - a log, the sentence starters and the text field - only after the student's first
+  //    attempt (before it, only the explanation of when they open);
+  //  - channel off ("plano B"): where the pair talks - the Moodle group conversation, linked after the first attempt.
+  //  @param array $script_config 'script' part of the panel config (see iassign_group_panel())
+  //  @param bool $unlocked the student already made the first attempt
+  function iassign_group_messages_html ($script_config, $unlocked) {
+    $hidden = function ($hide) { return $hide ? ' hidden' : ''; };
+    $html = '
+    <section class="iassign-script-section" aria-labelledby="iassign-msg-title">
+      <h3 class="h6 mt-3 mb-1" id="iassign-msg-title">' . get_string('group_msg_title', 'iassign') . '</h3>';
+
+    if (empty($script_config['messages'])) { // "plano B": the pair talks through the Moodle group conversation
+      return $html . '
+      <p id="iassign-msg-locked" class="small text-muted mb-0"' . $hidden($unlocked) . '>' . get_string('group_msg_off_locked', 'iassign') . '</p>
+      <div id="iassign-msg-off" class="small"' . $hidden(!$unlocked) . '>
+        <p class="mb-1">' . get_string('group_msg_off', 'iassign') . '</p>
+        <p class="mb-0" id="iassign-msg-off-link"></p>
+      </div>
+    </section>';
+      }
+
+    $starters = '';
+    foreach ($script_config['starters'] as $key => $text)
+      $starters .= '
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-starter="' . s($key) . '">' . s($text) . '</button>';
+    return $html . '
+      <p id="iassign-msg-locked" class="small text-muted mb-0"' . $hidden($unlocked) . '>' . get_string('group_msg_locked', 'iassign') . '</p>
+      <div id="iassign-msg-area"' . $hidden(!$unlocked) . '>
+        <ol id="iassign-msg-list" class="iassign-msg-list" role="log" aria-labelledby="iassign-msg-title"></ol>
+        <p id="iassign-msg-empty" class="small text-muted">' . get_string('group_msg_empty_list', 'iassign') . '</p>
+        <div class="iassign-msg-starters" role="group" aria-label="' . s(get_string('group_msg_starters', 'iassign')) . '">' . $starters . '
+        </div>
+        <label for="iassign-msg-text" class="form-label small mb-1">' . get_string('group_msg_label', 'iassign') . '</label>
+        <textarea id="iassign-msg-text" class="form-control" rows="3" maxlength="' . (int) $script_config['maxLength'] . '"
+          aria-describedby="iassign-msg-hint iassign-msg-count"></textarea>
+        <div class="iassign-msg-foot">
+          <span class="small text-muted"><span id="iassign-msg-hint">' . get_string('group_msg_hint', 'iassign') . '</span>
+            <span id="iassign-msg-count"></span></span>
+          <button type="button" class="btn btn-sm btn-primary" id="iassign-msg-send">' . get_string('group_msg_send', 'iassign') . '</button>
+        </div>
+        <div id="iassign-msg-status" class="small mt-1" role="status"></div>
+      </div>
+    </section>';
+    } // function iassign_group_messages_html($script_config, $unlocked)
 
 
   /// JavaScript of the group / versions panel (see iassign_group_panel()). Reads window.iassignGroupConfig and exposes
@@ -3394,8 +3629,11 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     historyList: $('iassign-history-list')
   };
 
+  // Moodle string placeholders: {$a->key} (any key of a) and {$a} (a.value)
   function fill(str, a) {
-    return str.split('{$a->author}').join(a.author || '').split('{$a->time}').join(a.time || '').split('{$a}').join(a.value || '');
+    a = a || {};
+    return str.replace(/\{\$a->(\w+)\}/g, function (m, k) { return (a[k] === undefined || a[k] === null) ? '' : String(a[k]); })
+      .split('{$a}').join(a.value === undefined || a.value === null ? '' : String(a.value));
   }
   function authorOf(info) {
     if (info.mine) return S.group_panel_you_author;
@@ -3509,6 +3747,12 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
         badge.textContent = S.group_history_current;
         label.appendChild(badge);
       }
+      if (cfg.mode === 'scripted' && v.hascontent === 0) { // saved without changes: does not count as a version
+        var same = document.createElement('span');
+        same.className = 'badge bg-light text-dark badge-light ms-2 ml-2';
+        same.textContent = S.group_history_unchanged;
+        label.appendChild(same);
+      }
       li.appendChild(label);
 
       var actions = document.createElement('span');
@@ -3520,7 +3764,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
         eye.title = S.group_view_version;
         eye.setAttribute('aria-label', S.group_view_version + ': ' + authorOf(v) + ' · ' + v.timestr);
         eye.innerHTML = '<i class="fa fa-eye" aria-hidden="true"></i>';
-        eye.addEventListener('click', function () { openCompare(v, dir, latest); }); // narrow screens: falls back to the dialog
+        eye.addEventListener('click', function () { openCompare(versionView(v, dir, latest)); }); // narrow screens: the dialog
         actions.appendChild(eye);
       }
       if (dir === 'here') {
@@ -3597,7 +3841,23 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     }).catch(function () { showAlert('danger', S.group_error); });
   }
 
-  // ---- preview of a version ("eye"): the activity's iLM, read only, in a dialog ----
+  // ---- preview of a version ("eye"): the activity's iLM, read only (iLM_PARAM_ReadOnly), in a dialog ----
+  // A "view" says what to show: { title, note, url (content loaded by the iLM), apply: {label, onClick} | null,
+  // peer: true for a teammate's version (scripted collaboration: readable by keyboard/screen reader, never "Accept") }
+  function previewSrc(contentUrl) {
+    return cfg.preview.url + '&iLM_PARAM_Assignment=' + encodeURIComponent(contentUrl);
+  }
+  // A saved version of the student's history: "Restore" (older) / "Update" (newer); "Accept" side by side
+  function versionView(v, dir, latest) {
+    return {
+      title: fill(S.group_preview_title, { author: authorOf(v), time: v.timestr }),
+      url: cfg.ajaxUrl + '&action=versionraw&stateid=' + v.id,
+      apply: dir === 'here' ? null : {
+        label: dir === 'forward' ? S.group_update : S.group_restore,
+        onClick: function () { applyVersion(v, dir, latest); }
+      }
+    };
+  }
   var modal = document.getElementById('iassign-version-modal');
   // At the end of <body>: the preview frame must never be window.frames[0] (html5.php reads the iLM as frames[0])
   if (modal) {
@@ -3605,22 +3865,29 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', moveModal); else moveModal();
   }
   var previewReturnFocus = null;
-  function openPreview(v, dir, latest) {
+  function openPreview(view) {
     if (!modal || !cfg.preview) return;
     previewReturnFocus = document.activeElement;
-    document.getElementById('iassign-version-title').textContent = fill(S.group_preview_title, { author: authorOf(v), time: v.timestr });
+    document.getElementById('iassign-version-title').textContent = view.title;
+    var note = document.getElementById('iassign-version-note');
+    if (note) note.textContent = view.note || S.group_preview_readonly;
     var body = document.getElementById('iassign-version-body');
     body.textContent = '';
     var frame = document.createElement('iframe');
-    frame.setAttribute('tabindex', '-1');          // read only: no focus/clicks inside (pointer-events: none in the CSS),
-    frame.setAttribute('aria-hidden', 'true');      // so nothing in the preview can be submitted as the student's answer
+    if (view.peer) {
+      frame.title = view.title;          // a teammate's version: the iLM shows it read only, and it must be readable
+      frame.className = 'is-readable';   // by keyboard and screen reader
+    } else {
+      frame.setAttribute('tabindex', '-1');          // read only: no focus/clicks inside (pointer-events: none in the CSS),
+      frame.setAttribute('aria-hidden', 'true');      // so nothing in the preview can be submitted as the student's answer
+    }
     frame.style.height = Math.max(cfg.preview.height, Math.round(window.innerHeight * 0.7)) + 'px';
-    frame.src = cfg.preview.url + '&iLM_PARAM_Assignment=' + encodeURIComponent(cfg.ajaxUrl + '&action=versionraw&stateid=' + v.id);
+    frame.src = previewSrc(view.url);
     body.appendChild(frame);
     var apply = document.getElementById('iassign-version-apply');
-    apply.hidden = dir === 'here';
-    apply.textContent = dir === 'forward' ? S.group_update : S.group_restore;
-    apply.onclick = function () { applyVersion(v, dir, latest); };
+    apply.hidden = !view.apply;
+    apply.textContent = view.apply ? view.apply.label : '';
+    apply.onclick = view.apply ? view.apply.onClick : null;
     modal.hidden = false;
     document.getElementById('iassign-version-close').focus();
   }
@@ -3628,12 +3895,12 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
   // The iLM iframe is never moved (that would reload it and lose unsaved work): it only gets a class that halves its width,
   // and the comparison is inserted right after it - so the activity stays window.frames[0] (html5.php reads it so).
   var COMPARE_MIN_WIDTH = 992;
-  var compare = null; // { iLM, head, pane }
-  function openCompare(v, dir, latest) {
+  var compare = null; // { iLM, head, pane, peer, returnFocus }
+  function openCompare(view) {
     var iLM = document.getElementById('iLM');
-    if (!iLM || !cfg.preview || window.innerWidth < COMPARE_MIN_WIDTH) { openPreview(v, dir, latest); return; }
+    if (!iLM || !cfg.preview || window.innerWidth < COMPARE_MIN_WIDTH) { openPreview(view); return; }
+    var returnFocus = document.activeElement;
     closeCompare();
-    var title = fill(S.group_preview_title, { author: authorOf(v), time: v.timestr });
 
     var head = document.createElement('div');
     head.className = 'iassign-compare-head';
@@ -3645,27 +3912,27 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     other.className = 'iassign-compare-other';
     var otherText = document.createElement('div');
     var otherTitle = document.createElement('strong');
-    otherTitle.textContent = title;
+    otherTitle.textContent = view.title;
     var otherNote = document.createElement('div');
     otherNote.className = 'small text-muted';
-    otherNote.textContent = S.group_preview_readonly;
+    otherNote.textContent = view.note || S.group_preview_readonly;
     otherText.appendChild(otherTitle);
     otherText.appendChild(otherNote);
     var actions = document.createElement('div');
     actions.className = 'iassign-compare-actions';
-    if (dir !== 'here') {
+    if (view.apply) {
       var accept = document.createElement('button');
       accept.type = 'button';
       accept.className = 'btn btn-sm btn-primary';
       accept.textContent = S.group_accept;
-      accept.addEventListener('click', function () { applyVersion(v, dir, latest); });
+      accept.addEventListener('click', view.apply.onClick);
       actions.appendChild(accept);
     }
     var close = document.createElement('button');
     close.type = 'button';
     close.className = 'btn btn-sm btn-outline-secondary';
     close.textContent = S.group_close;
-    close.addEventListener('click', closeCompare);
+    close.addEventListener('click', function () { closeCompare(true); });
     actions.appendChild(close);
     other.appendChild(otherText);
     other.appendChild(actions);
@@ -3675,24 +3942,28 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     var pane = document.createElement('div');
     pane.className = 'iassign-compare-pane';
     var frame = document.createElement('iframe');
-    frame.title = title;
+    frame.title = view.title;
     frame.style.height = (iLM.offsetHeight || cfg.preview.height) + 'px';
-    frame.src = cfg.preview.url + '&iLM_PARAM_Assignment=' + encodeURIComponent(cfg.ajaxUrl + '&action=versionraw&stateid=' + v.id);
+    frame.src = previewSrc(view.url);
     pane.appendChild(frame);
 
     iLM.parentNode.insertBefore(head, iLM);
     iLM.parentNode.insertBefore(pane, iLM.nextSibling);
     iLM.classList.add('iassign-compare-mine');
-    compare = { iLM: iLM, head: head, pane: pane };
+    compare = { iLM: iLM, head: head, pane: pane, peer: !!view.peer, returnFocus: returnFocus };
     head.scrollIntoView({ behavior: 'smooth', block: 'start' });
     (actions.firstChild || close).focus({ preventScroll: true });
   }
-  function closeCompare() {
+  // restoreFocus: back to the button that opened the comparison (closed by the student, not by a reload/resize)
+  function closeCompare(restoreFocus) {
     if (!compare) return;
-    compare.head.remove();
-    compare.pane.remove(); // also removes the preview frame
-    compare.iLM.classList.remove('iassign-compare-mine');
+    var c = compare;
     compare = null;
+    c.head.remove();
+    c.pane.remove(); // also removes the preview frame
+    c.iLM.classList.remove('iassign-compare-mine');
+    if (restoreFocus === true && c.returnFocus && c.returnFocus.focus && document.body.contains(c.returnFocus))
+      c.returnFocus.focus();
   }
   window.addEventListener('resize', function () { if (compare && window.innerWidth < COMPARE_MIN_WIDTH) closeCompare(); });
 
@@ -3706,8 +3977,13 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     document.getElementById('iassign-version-close').addEventListener('click', closePreview);
     document.getElementById('iassign-version-x').addEventListener('click', closePreview);
     modal.addEventListener('click', function (e) { if (e.target === modal) closePreview(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePreview(); });
   }
+  // Esc closes the dialog; and a teammate's version shown side by side (scripted collaboration)
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (modal && !modal.hidden) closePreview();
+    else if (compare && compare.peer) closeCompare(true);
+  });
 
   // ---- hooks used by html5.php!jsSaveState() ----
   G.onSaved = function (resp) {
@@ -3719,6 +3995,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     hideAlert();
     if (resp.latest && el.lastSaved) renderLatest(resp.latest);
     if (!el.history.hidden) loadHistory();
+    if (typeof G.afterSave === 'function') G.afterSave(resp);
   };
   G.onConflict = function (resp) {
     var latest = resp.latest;
@@ -3737,19 +4014,23 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
 
   if (!cfg.group) return; // alone: only the version history
 
-  // ==== group activity: members, presence, newer versions, polling ====
+  // ==== group activity: members, presence, polling ====
+  // cfg.mode: 'shared' (one submission shared by the group) or 'scripted' (scripted collaboration)
+  var scripted = cfg.mode === 'scripted';
 
-  // "Sync automatically": per-browser preference (default on)
-  // The choice is a preference of the student's account (cfg.autosync), saved by group_ajax.php?action=autosync
-  el.autosync.checked = cfg.autosync !== false;
+  // "Sync automatically" (shared submission only): a preference of the student's account (cfg.autosync), saved by
+  // group_ajax.php?action=autosync
   // Research: the choice changes the treatment, so it is logged when the activity opens and whenever it changes
   function logAutosync(initial) {
     api('autosync', { enabled: el.autosync.checked ? 1 : 0, initial: initial ? 1 : 0 }).catch(function () {});
   }
-  logAutosync(true);
-  el.autosync.addEventListener('change', function () {
-    logAutosync(false); // also saves the choice in the student's account
-  });
+  if (!scripted && el.autosync) {
+    el.autosync.checked = cfg.autosync !== false;
+    logAutosync(true);
+    el.autosync.addEventListener('change', function () {
+      logAutosync(false); // also saves the choice in the student's account
+    });
+  }
 
   function renderMembers(members) {
     el.members.textContent = '';
@@ -3783,13 +4064,14 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
       renderMembers(data.members);
       othersOnline = data.members.some(function (m) { return !m.me && m.online; });
     }
+    if (scripted) { renderScript(data); renderMessages(data); renderGate(data.gate); return; }
     renderLatest(data.latest);
     el.lastSubmission.textContent = data.submission ? fill(S.group_panel_last_submission, { value: data.submission.timestr }) : '';
   }
 
-  // A teammate saved a state newer than the one this page is working over
+  // A teammate saved a state newer than the one this page is working over (shared submission only)
   function handleNewer(latest) {
-    if (busy || !latest || latest.mine || latest.time <= G.baseTime || latest.time <= dismissedTime) return;
+    if (scripted || busy || !latest || latest.mine || latest.time <= G.baseTime || latest.time <= dismissedTime) return;
     var a = { author: authorOf(latest), time: latest.timestr };
     if (!el.history.hidden) loadHistory();
     if (el.autosync.checked && !hasUnsavedChanges()) {
@@ -3811,10 +4093,374 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
     // "Eye": compare the teammate's new version side by side with this screen (accept it from there)
     if (cfg.preview && latest.id)
       buttons.splice(1, 0, { label: S.group_view_version, icon: 'fa-eye', cls: 'btn-outline-primary', onClick: function () {
-          openCompare(latest, 'forward', true);
+          openCompare(versionView(latest, 'forward', true));
         } });
     showAlert('warning', fill(S.group_newer_version, a), buttons);
   }
+
+  // ==== scripted collaboration (classes/collab_script.php) ====
+  // Each member has their own solution. After the student's first attempt (a save or a submission with content) the
+  // panel lists the newest version of each teammate, opened read only beside the student's screen (never "Accept").
+
+  // Screen readers: the panel itself is not a live region (it refreshes all the time); news are announced here
+  var live = $('iassign-script-live');
+  function announce(text) {
+    if (!live || !text) return;
+    live.textContent = '';
+    setTimeout(function () { live.textContent = text; }, 100);
+  }
+
+  // A teammate's newest version, as the "eye" opens it (group_ajax.php?action=peerversionraw logs the opening)
+  function peerView(p) {
+    return {
+      peer: true,
+      title: fill(S.group_script_peer_title, { author: p.name, time: p.version.timestr }),
+      note: S.group_script_peer_readonly,
+      url: cfg.ajaxUrl + '&action=peerversionraw&peerid=' + p.id + '&v=' + p.version.time, // v: never a cached older version
+      apply: null
+    };
+  }
+
+  var scriptState = { sig: null, unlocked: false, times: {} };
+  function renderScript(data) {
+    var unlocked = !!data.unlocked;
+    var peers = data.peers || [];
+    // Re-render only when something changed: keeps the buttons (and the keyboard focus) as they are
+    var sig = JSON.stringify([unlocked, peers.map(function (p) {
+      return [p.id, p.name, p.version ? p.version.source + ':' + p.version.time : ''];
+    })]);
+    if (sig === scriptState.sig) return;
+    var first = scriptState.sig === null;
+    scriptState.sig = sig;
+
+    if (!first && unlocked && !scriptState.unlocked)
+      announce(S.group_script_unlocked_live);
+    else if (!first && unlocked)
+      peers.forEach(function (p) {
+        if (p.version && p.version.time > (scriptState.times[p.id] || 0))
+          announce(fill(S.group_script_new_version_live, { value: p.name }));
+      });
+    scriptState.unlocked = unlocked;
+    scriptState.times = {};
+    peers.forEach(function (p) { if (p.version) scriptState.times[p.id] = p.version.time; });
+
+    var focused = document.activeElement;
+    var focusedPeer = (focused && focused.getAttribute) ? focused.getAttribute('data-peerid') : null;
+    var refocus = null;
+    el.scriptLocked.hidden = unlocked;
+    el.peerList.textContent = '';
+    if (!unlocked) return; // before the first attempt: only the explanation of when the versions appear
+    peers.forEach(function (p) {
+      var li = document.createElement('li');
+      li.className = 'iassign-script-peer';
+      var text = document.createElement('span');
+      text.textContent = p.version
+        ? fill(p.version.source === 'submission' ? S.group_script_peer_submitted : S.group_script_peer_saved,
+               { author: p.name, time: p.version.timestr })
+        : fill(S.group_script_peer_noversion, { value: p.name });
+      li.appendChild(text);
+      if (p.version && cfg.preview) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm btn-outline-primary';
+        btn.setAttribute('data-peerid', String(p.id));
+        btn.innerHTML = '<i class="fa fa-eye" aria-hidden="true"></i> '; // fixed markup only
+        btn.appendChild(document.createTextNode(fill(S.group_script_view_peer, { value: p.name })));
+        btn.addEventListener('click', function () { openCompare(peerView(p)); });
+        li.appendChild(btn);
+        if (focusedPeer === String(p.id)) refocus = btn;
+      }
+      el.peerList.appendChild(li);
+    });
+    if (refocus) refocus.focus({ preventScroll: true }); // the focused button was replaced: same place for the keyboard
+  }
+  if (scripted) {
+    el.scriptLocked = $('iassign-script-locked');
+    el.peerList = $('iassign-script-peer-list');
+  }
+
+  // ---- pair messages ({iassign}.collab_messages) - only after the first attempt, like the teammates' versions ----
+  // The list is a role="log": a teammate's new message is read by screen readers. A sentence starter goes into the field
+  // at the cursor (its "…" is where the student goes on writing); the first starter clicked whose text is still in the
+  // message is sent with it. Ctrl+Enter (Cmd+Enter) sends. Channel off ("plano B"): the Moodle group conversation link.
+  var M = (scripted && cfg.script) ? {
+    on: !!cfg.script.messages,
+    lastId: 0,      // newest message id received from the server polling ('msgafter')
+    shown: {},      // ids already in the list
+    used: [],       // starters clicked since the last message sent, in order
+    sending: false,
+    list: $('iassign-msg-list'), empty: $('iassign-msg-empty'), area: $('iassign-msg-area'),
+    locked: $('iassign-msg-locked'), text: $('iassign-msg-text'), send: $('iassign-msg-send'),
+    count: $('iassign-msg-count'), status: $('iassign-msg-status'),
+    off: $('iassign-msg-off'), offLink: $('iassign-msg-off-link')
+  } : null;
+
+  function msgStatus(text, kind) {
+    if (!M.status) return;
+    M.status.className = 'small mt-1' + (kind ? ' text-' + kind : '');
+    M.status.textContent = text || '';
+  }
+  // fromPoll: the messages came from 'status' (advances 'msgafter'); a message just sent may be older than a
+  // teammate's one not received yet, so it never advances it - each message is placed by id and shown once
+  function addMessages(list, fromPoll) {
+    if (!M.list || !list || !list.length) return;
+    var stick = M.list.scrollHeight - M.list.scrollTop - M.list.clientHeight < 40;
+    var added = false;
+    list.forEach(function (m) {
+      if (fromPoll && m.id > M.lastId) M.lastId = m.id;
+      if (M.shown[m.id]) return;
+      M.shown[m.id] = true;
+      var li = document.createElement('li');
+      li.className = 'iassign-msg' + (m.mine ? ' is-mine' : '');
+      li.setAttribute('data-id', String(m.id));
+      var meta = document.createElement('div');
+      meta.className = 'iassign-msg-meta';
+      meta.textContent = (m.mine ? S.group_msg_you : m.author) + ' · ' + m.timestr;
+      var body = document.createElement('div');
+      body.innerHTML = m.html; // escaped by the server: format_text() of plain text, see collab_script::format_message()
+      li.appendChild(meta);
+      li.appendChild(body);
+      var next = null;
+      for (var i = 0; i < M.list.children.length && !next; i++)
+        if (+M.list.children[i].getAttribute('data-id') > m.id) next = M.list.children[i];
+      M.list.insertBefore(li, next);
+      added = true;
+      if (m.mine) stick = true;
+    });
+    if (M.empty) M.empty.hidden = M.list.children.length > 0;
+    if (added && stick) M.list.scrollTop = M.list.scrollHeight;
+  }
+  function renderConversationLink(url) {
+    url = url || '';
+    if (!M.offLink || M.offLink.getAttribute('data-url') === url) return;
+    M.offLink.setAttribute('data-url', url);
+    M.offLink.textContent = '';
+    if (url) {
+      var a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';   // the activity stays open (unsaved work); the text says it opens a new tab
+      a.rel = 'noopener';
+      a.textContent = S.group_msg_off_link;
+      M.offLink.appendChild(a);
+    } else {
+      M.offLink.textContent = S.group_msg_off_nolink;
+    }
+  }
+  function renderMessages(data) {
+    if (!M) return;
+    var unlocked = !!data.unlocked;
+    if (M.locked) M.locked.hidden = unlocked;
+    if (M.on) {
+      if (M.area) M.area.hidden = !unlocked;
+      if (unlocked) addMessages(data.messages, true);
+    } else if (M.off) {
+      M.off.hidden = !unlocked;
+      if (unlocked) renderConversationLink(data.conversationurl);
+    }
+  }
+
+  // "Eu fiz assim porque…" -> before = "Eu fiz assim porque", after = "", prefix = what must stay in the message
+  function starterParts(text) {
+    var marks = ['…', '...'];
+    for (var i = 0; i < marks.length; i++) {
+      var pos = text.indexOf(marks[i]);
+      if (pos >= 0) return { before: text.slice(0, pos), after: text.slice(pos + marks[i].length), prefix: text.slice(0, pos).trim() };
+    }
+    return { before: text, after: '', prefix: text.trim() };
+  }
+  function updateCount() {
+    if (M.count && M.text) M.count.textContent = fill(S.group_msg_count, { count: M.text.value.length, max: cfg.script.maxLength });
+  }
+  function insertStarter(key) {
+    var text = cfg.script.starters[key];
+    if (!text || !M.text) return;
+    var parts = starterParts(text);
+    var ta = M.text, value = ta.value;
+    var start = ta.selectionStart || 0, end = ta.selectionEnd || 0; // kept by the field after it loses the focus
+    var lead = (start > 0 && !/\s$/.test(value.slice(0, start))) ? ' ' : '';
+    var before = lead + parts.before.replace(/\s+$/, '') + ' ';
+    var insert = before + parts.after;
+    if (value.length - (end - start) + insert.length > cfg.script.maxLength) {
+      msgStatus(S.group_msg_error_toolong, 'danger');
+      return;
+    }
+    ta.value = value.slice(0, start) + insert + value.slice(end);
+    var caret = start + before.length;
+    ta.focus();
+    ta.setSelectionRange(caret, caret);
+    if (M.used.indexOf(key) < 0) M.used.push(key);
+    msgStatus('', '');
+    updateCount();
+  }
+  // The first starter clicked whose text is still in the message ('' = none); the server checks it again
+  function usedStarter(text) {
+    var low = text.toLowerCase();
+    for (var i = 0; i < M.used.length; i++) {
+      var prefix = starterParts(cfg.script.starters[M.used[i]] || '').prefix.toLowerCase();
+      if (prefix && low.indexOf(prefix) >= 0) return M.used[i];
+    }
+    return '';
+  }
+  function sendMessage() {
+    if (!M.text || M.sending) return;
+    var text = M.text.value;
+    if (!text.trim()) { msgStatus(S.group_msg_error_empty, 'danger'); M.text.focus(); return; }
+    if (text.length > cfg.script.maxLength) { msgStatus(S.group_msg_error_toolong, 'danger'); M.text.focus(); return; }
+    M.sending = true;
+    M.send.setAttribute('aria-busy', 'true');
+    msgStatus('', '');
+    api('message', { text: text, starter: usedStarter(text) }, true).then(function (d) {
+      M.text.value = '';
+      M.used = [];
+      updateCount();
+      addMessages([d.message], false);
+      msgStatus(S.group_msg_sent, 'success');
+      M.text.focus();
+      if (typeof G.onMessageSent === 'function') G.onMessageSent(d.message);
+    }).catch(function (e) {
+      msgStatus(S['group_msg_error_' + (e && e.message)] || S.group_msg_error, 'danger');
+    }).then(function () {
+      M.sending = false;
+      M.send.removeAttribute('aria-busy');
+    });
+  }
+  if (M && M.on && M.text) {
+    Array.prototype.forEach.call(document.querySelectorAll('#iassign-msg-area [data-starter]'), function (b) {
+      b.addEventListener('click', function () { insertStarter(b.getAttribute('data-starter')); });
+    });
+    M.send.addEventListener('click', sendMessage);
+    M.text.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage(); }
+    });
+    M.text.addEventListener('input', function () { updateCount(); });
+    updateCount();
+  }
+
+  // ---- message before submitting (collab_script::gate(), {iassign}.collab_require_message) ----
+  // When a teammate already has a version, "Submit" is marked (aria-disabled, explained by #iassign-gate-text) until the
+  // student sends a message to the pair. A click on it asks the server (G.checkSubmit(), used by html5.php) and, when
+  // blocked, brings the explanation and what to do: write the message or - before the first attempt, when the messages
+  // are still closed - save a version with content. The server checks the rule again on the submission itself.
+  var gateState = null; // the last gate from the server
+  function gateBlocked() { return !!(gateState && gateState.blocked); }
+  function markSubmit(blocked) {
+    var btn = $('iassign-submit-button');
+    if (!btn) return;
+    if (blocked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.setAttribute('aria-describedby', 'iassign-gate-text');
+      btn.classList.add('iassign-btn-blocked');
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.removeAttribute('aria-describedby');
+      btn.classList.remove('iassign-btn-blocked');
+    }
+  }
+  function renderGate(gate) {
+    if (!gate || !$('iassign-gate')) return;
+    gateState = gate;
+    var blocked = gateBlocked();
+    $('iassign-gate').hidden = !blocked;
+    if (blocked) {
+      var names = (gate.peernames && gate.peernames.length) ? gate.peernames.join(', ') : S.group_panel_someone;
+      $('iassign-gate-text').textContent = fill(gate.unlocked ? S.group_gate_unlocked : S.group_gate_locked, { value: names });
+      var action = $('iassign-gate-action');
+      action.textContent = gate.unlocked ? S.group_gate_write : S.group_gate_save;
+      action.hidden = !gate.unlocked && typeof window.jsSaveState !== 'function';
+    }
+    markSubmit(blocked);
+  }
+  function writeMessage() {
+    if (!M || !M.text || !M.area || M.area.hidden) return false;
+    M.text.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    M.text.focus({ preventScroll: true });
+    return true;
+  }
+  // The student tried to submit while blocked: the explanation comes to them
+  function showGate() {
+    var box = $('iassign-gate');
+    if (!box) return;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    announce($('iassign-gate-text').textContent);
+    if (!(gateState && gateState.unlocked && writeMessage())) $('iassign-gate-action').focus({ preventScroll: true });
+  }
+  if (scripted && $('iassign-gate-action'))
+    $('iassign-gate-action').addEventListener('click', function () {
+      if (gateState && gateState.unlocked) writeMessage();
+      else if (typeof window.jsSaveState === 'function') window.jsSaveState(); // first attempt: unlocks the messages
+    });
+  // Used by html5.php before a submission: done(true) = it may go on. Only defined when the rule applies, so that the
+  // other modes submit exactly as before.
+  if (scripted && cfg.script && cfg.script.requireMessage)
+    G.checkSubmit = function (done) {
+      // No answer (error, or none in 8 s): it goes on and the server decides on the submission itself
+      var answered = false;
+      function answer(allowed) { if (!answered) { answered = true; done(allowed); } }
+      var timeout = setTimeout(function () { answer(true); }, 8000);
+      api('gate', { attempt: 1 }).then(function (d) {   // attempt: a refusal is logged by the server
+        clearTimeout(timeout);
+        if (answered) return;
+        renderGate(d.gate);
+        if (d.gate.blocked) { showGate(); answer(false); } else answer(true);
+      }).catch(function () { clearTimeout(timeout); answer(true); });
+    };
+  // A message sent after the teammate's first version satisfies the rule right away
+  G.onMessageSent = function (m) {
+    if (gateBlocked() && m && m.time >= gateState.peerversiontime) {
+      gateState.blocked = false;
+      gateState.satisfied = true;
+      renderGate(gateState);
+      announce(S.group_gate_done);
+    }
+  };
+  // A submission sent through AJAX was refused by the server (html5.php, HTTP 409): the answer was kept as a saved state
+  G.onSubmitBlocked = function () {
+    api('gate', {}).then(function (d) { renderGate(d.gate); showGate(); }).catch(function () {});
+    if (!el.history.hidden) loadHistory();
+    G.refresh();
+  };
+
+  // "With content": does the answer differ from the one the iLM returned right after loading? The baseline is read at
+  // the student's first keyboard/mouse/touch interaction with the iLM, in the capture phase - before the iLM reacts to
+  // it. Unknown (the iLM frame could not be watched, or it could not answer yet) counts as with content. The server
+  // also counts every save/submission after the first version with content as with content (reopening the activity
+  // makes the restored version the new baseline).
+  var baseline = null, interacted = false, watching = false;
+  function captureBaseline() {
+    interacted = true;
+    if (baseline === null) baseline = getAnswer();
+  }
+  function watchiLM() {
+    var iLM = document.getElementById('iLM');
+    if (!iLM) return;
+    if (!iLM.__iassignWatched) { iLM.__iassignWatched = true; iLM.addEventListener('load', watchiLM); }
+    try {
+      var doc = iLM.contentDocument;
+      if (!doc || doc.__iassignBaseline || !doc.URL || doc.URL === 'about:blank') return;
+      doc.__iassignBaseline = true;
+      ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'dragstart'].forEach(function (type) {
+        doc.addEventListener(type, captureBaseline, true);
+      });
+      watching = true;
+    } catch (e) {} // iLM from another origin: "with content" stays unknown
+  }
+  if (scripted) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchiLM); else watchiLM();
+    window.addEventListener('load', watchiLM);
+  }
+  // Used by html5.php (jsSaveState(), jsAnalyseAnswer(), getEvaluationCallback()): 1 = with content, 0 = unchanged
+  G.hasContent = function () {
+    if (!scripted || !watching) return 1;
+    if (!interacted) return 0;          // the student never used the iLM: it still has the answer it loaded
+    if (baseline === null) return 1;    // used before the iLM could answer: unknown
+    var cur = getAnswer();
+    return (cur === null || cur !== baseline) ? 1 : 0;
+  };
+  // After a save: the first attempt with content shows the teammates' versions right away
+  G.afterSave = function (resp) {
+    if (scripted && resp && resp.unlocked && !scriptState.unlocked) G.refresh();
+  };
 
   // Polling: fast while a teammate is online, slow when alone, paused in background tabs, backing off on errors
   var failures = 0;
@@ -3826,7 +4472,7 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
   function poll() {
     if (busy) return;
     if (document.hidden) return; // resumed by 'visibilitychange'
-    api('status')
+    api('status', M ? { msgafter: M.lastId } : {})
       .then(function (data) {
         if (!el.alert.hidden && el.alert.getAttribute('data-kind') === 'secondary') hideAlert(); // connection is back
         failures = 0;
@@ -3840,6 +4486,8 @@ window.iassignGroupConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP
       .then(function () { if (!busy) schedule(nextDelay()); });
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !busy) schedule(300); });
+  // Asks the server now, e.g. after a save or a submission sent through AJAX (html5.php)
+  G.refresh = function () { if (!busy) schedule(0); };
 
   render(cfg.data);
   handleNewer(cfg.data.latest);
@@ -3856,6 +4504,10 @@ JS;
   //  or the student has no group.
   function iassign_sync_group_submission ($iassign_statementid, $sourceuserid) {
     global $DB;
+
+    // Scripted collaboration: each member keeps their own solution and grade - never replicate
+    if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT)
+      return;
 
     $members = $this->iassign_group_members($sourceuserid);
     if (count($members) < 2)
@@ -3884,6 +4536,7 @@ JS;
       $entry->experiment          = $source->experiment;
       $entry->status              = $source->status;
       $entry->authorid            = isset($source->authorid) ? $source->authorid : 0; // who submitted (for the whole group)
+      $entry->contenttime         = isset($source->contenttime) ? $source->contenttime : 0;
 
       if ($target) {
         $entry->id          = $target->id;
@@ -4147,6 +4800,14 @@ JS;
       if ($user_data) // additional security (if occurs programming errors in $url_next, $url_previous...)
         print $OUTPUT->user_picture($user_data);
       print ' ' . $user_data->firstname . ' ' . $user_data->lastname;
+      // Scripted collaboration: the messages of this student's pair in this activity (group_messages.php)
+      if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT) {
+        $url_group_messages = new moodle_url('/mod/iassign/group_messages.php', array('cmid' => $id,
+          'statementid' => $iassign_statement_activity_item->id,
+          'groupid' => $this->group_collab()->scripted_groupid($this->userid_iassign)));
+        print '<br><a href="' . $url_group_messages . '"><i class="fa fa-comments-o" aria-hidden="true"></i> ' .
+          get_string('group_messages_student', 'iassign') . '</a>';
+        }
       print '</td>' . "\n";
       print '<td width=20% align=right>' . "\n";
       print '<table width=50 cellpadding="0">';
@@ -5956,8 +6617,15 @@ JS;
           '<i class="fa fa-pie-chart" aria-hidden="true"></i> ' . get_string('graphic', 'iassign') . "</a>\n" . // Sub-menu: Graphics
           '    <div class="dropdown-divider"></div>' . "\n";
         print '<a href="' . $url_all_submissions . '" class="dropdown-item ' . ($actual_action == 'all_submissions' ? 'active' : '') . '" title="' . get_string('all_submissions_manager_help', 'iassign') . '">' .
-          '<i class="fa fa-files-o" aria-hidden="true"></i> ' . get_string('all_submissions_manager', 'iassign') . " </a>" .
-          "</div><!-- div btn-group -->\n"; // Sub-menu: Manage all submissions
+          '<i class="fa fa-files-o" aria-hidden="true"></i> ' . get_string('all_submissions_manager', 'iassign') . " </a>"; // Sub-menu: Manage all submissions
+        // Scripted collaboration: the pair messages of all groups (group_messages.php)
+        if ($this->group_collab()->mode() == \mod_iassign\group_collab::MODE_SCRIPT &&
+            has_capability('mod/iassign:evaluateiassign', $this->context, $USER->id)) {
+          $url_group_messages = new moodle_url('/mod/iassign/group_messages.php', array('cmid' => $id));
+          print '<a href="' . $url_group_messages . '" class="dropdown-item" title="' . s(get_string('group_messages_report_help', 'iassign')) . '">' .
+            '<i class="fa fa-comments-o" aria-hidden="true"></i> ' . get_string('group_messages_report', 'iassign') . "</a>";
+          }
+        print "</div><!-- div btn-group -->\n";
       print '<a href="' . $url_stats . '" class="btn btn-outline-primary ' . ($actual_action == 'stats_student' ? 'active' : '') . '" title="' . get_string('results_help', 'iassign') . '">'.
         '<i class="fa fa-list" aria-hidden="true"></i> ' . get_string('results', 'iassign') . "</a>\n"; // Menu: Results
       print '<a href="' . $url_auto_evaluate . '" class="btn btn-outline-primary ' . ($actual_action == 'auto_evaluate' ? 'active' : '') . '" title="' . get_string('auto_evaluate_name_config_help', 'iassign') . 
@@ -6549,7 +7217,7 @@ JS;
             $newentry->id = $message->id;
             $newentry->return_status = 1;
             if (!$DB->update_record('iassign_submission_comment', $newentry)) {
-                print_error('error_update', 'iassign');
+                throw new \moodle_exception('error_update', 'iassign');
               } // if (!$DB->update_record('iassign_submission_comment', $newentry))
           } // if ($message->receiver == $receiver)
         // Trigger module viewed event.
@@ -6800,10 +7468,11 @@ class activity {
       $fs->delete_area_files($iassign->context->id, 'mod_iassign', 'exercise', $this->activity->id);
 
       $this->delete_calendar($this->activity->id);
-      // Drafts / version history and group presence of this activity (they would be orphans otherwise)
+      // Drafts / version history, group presence and pair messages of this activity (they would be orphans otherwise)
       $DB->delete_records('iassign_submission_state', array('iassign_statementid' => $this->activity->id));
       $DB->delete_records('iassign_group_presence', array('iassign_statementid' => $this->activity->id));
       $DB->delete_records('iassign_session', array('iassign_statementid' => $this->activity->id));
+      $DB->delete_records('iassign_group_message', array('iassign_statementid' => $this->activity->id));
       $delete_iassign_current = $DB->delete_records('iassign_statement', array('id' => $this->activity->id));
       iassign::update_grade_iassign($this->activity->iassignid);
 
@@ -6830,14 +7499,14 @@ class activity {
     $newentry->id = $idFrom; // ID of the "source activity" //1 $this->activity->id -> $idFrom
     $newentry->position = $posFrom; // final position to source //1 $final_position_source -> $posFrom
     if (!$DB->update_record('iassign_statement', $newentry)) { // modify 'position' of the activity with 'id'=$target
-      print_error('error_update_move_iassign', 'iassign');
+      throw new \moodle_exception('error_update_move_iassign', 'iassign');
       }
     // If $idFrom == $idTo then came here from 'this->show_iassign(.)' above, to correct order!
     if ($idFrom != $idTo) { // if $idFrom != $idTo then must update also the targe position
       $newentry->id = $idTo; //1 $iassign_target->id -> $idTo
       $newentry->position = $posTo; //1 $final_position_target -> $posTo
       if (!$DB->update_record('iassign_statement', $newentry))
-        print_error('error_update_move_iassign', 'iassign');
+        throw new \moodle_exception('error_update_move_iassign', 'iassign');
       }
     }
 
@@ -6864,7 +7533,7 @@ class activity {
       $final_position_source = $final_position_target - 1;
       }
     else { // error:
-      print_error('error_update_move_iassign', 'iassign');
+      throw new \moodle_exception('error_update_move_iassign', 'iassign');
       exit;
       }
 
@@ -6881,7 +7550,7 @@ class activity {
     $newentry->id = $this->activity->id;
     $newentry->visible = $this->activity->visible == 0 ? 1 : 0;
     if (!$DB->update_record('iassign_statement', $newentry))
-      print_error('error_update_visible_iassign', 'iassign');
+      throw new \moodle_exception('error_update_visible_iassign', 'iassign');
     redirect($return);
     }
 
@@ -6983,7 +7652,7 @@ class activity {
       $updateentry->id = $new_iassign_statement_id;
       $updateentry->filesid = $newfile_fs->get_id(); // {iassign_statement}.filesid must have {files}.id
       if (!$DB->update_record("iassign_statement", $updateentry))
-        print_error('error_add', 'iassign');
+        throw new \moodle_exception('error_add', 'iassign');
 
       if ($param->type_iassign == 3)
         iassign::update_grade_iassign($param->iassignid);
@@ -7010,7 +7679,7 @@ class activity {
       return $new_iassign_statement_id;
       }
     else
-      print_error('error_add', 'iassign');
+      throw new \moodle_exception('error_add', 'iassign');
     } // function new_iassign($param)
 
 
@@ -7035,7 +7704,8 @@ class activity {
     $event->eventtype = 'due';
     $event->timestart = $iassign_statement_activity_item->timeavailable;
     $event->timeduration = ($iassign_statement_activity_item->timedue - $iassign_statement_activity_item->timeavailable);
-    calendar_event::create($event);
+    // Skip capability checks so restore and module updates succeed without calendar:manageentries.
+    calendar_event::create($event, false);
     } // static function add_calendar($iassignid)
 
 
@@ -7066,7 +7736,7 @@ class activity {
       $event->timeduration = ($iassign_statement_activity_item->timedue - $iassign_statement_activity_item->timeavailable);
 
       $calendarevent = calendar_event::load($event->id);
-      $calendarevent->update($event);
+      $calendarevent->update($event, false);
     } else
       $this->add_calendar($iassignid);
     }
@@ -7319,7 +7989,7 @@ if ($USER->id==3) { // - only {user}.id==3 sees it
     $newentry->show_answer = $param->show_answer;
 
     if (!$DB->update_record("iassign_statement", $newentry))
-      print_error('error_update', 'iassign');
+      throw new \moodle_exception('error_update', 'iassign');
 
     if ($param->type_iassign == 3) {
       iassign::update_grade_iassign($param->iassignid);
@@ -7591,7 +8261,7 @@ class ilm {
     $newentry->view = 1;
     $id_iLM_security = $DB->insert_record("iassign_security", $newentry);
     if (!$id_iLM_security) {
-      print_error('error_security', 'iassign'); // ./lib/setuplib.php: moodle_exception thrown
+      throw new \moodle_exception('error_security', 'iassign'); // ./lib/setuplib.php: moodle_exception thrown
       } // from (!$DB->insert_record("iassign_security", $newentry))
 
     return $id_iLM_security;
@@ -8051,13 +8721,13 @@ class ilm_settings {
     $iassign_ilm_default->enable = 1;
 
     if (!$DB->update_record("iassign_ilm", $iassign_ilm_default)) {
-      print_error('error_edit_ilm', 'iassign');
+      throw new \moodle_exception('error_edit_ilm', 'iassign');
       }
 
     $inserted = $DB->insert_record("iassign_ilm", $iassign_ilm);
     if (!$inserted) {
       $msg_error = get_string('error_add_ilm', 'iassign') . "<br/>In default_ilm(" . $ilm_id . ")<br/>\n";
-      print_error($msg_error);
+      throw new \moodle_exception($msg_error);
       //xx print_error('error_add_ilm', 'iassign');
       }
 
@@ -8474,7 +9144,7 @@ class ilm_settings {
     // class ilm_settings : function build_ilm_tags ($ilm_id, $options=array()): 6545/9615 ; $typec::build_ilm_tags(...)
 
     if (!$result)
-      print_error('error_upgrade_ilm', 'iassign');
+      throw new \moodle_exception('error_upgrade_ilm', 'iassign');
     else {
       $zip_filename = $CFG->dataroot . $df . 'temp' . $df . $update_xml->file;
       $extension = explode(".", $zip_filename);
@@ -8500,7 +9170,7 @@ class ilm_settings {
 
       if (empty($file_jar)) {
         $msg_error = get_string('error_add_ilm', 'iassign') . "<br/>In upgrade_ilm(" . $ilm_id . ")<br/>\n";
-        print_error($msg_error);
+        throw new \moodle_exception($msg_error);
         //xx print_error('error_add_ilm', 'iassign');
         }
       else {
@@ -8572,7 +9242,7 @@ class ilm_settings {
       $param->iassign_ilmid = $ilm_param_id;
       $param->param_name = "";
       $param->param_value = "";
-      $param->description = "";
+      $param->description = array('text' => '', 'format' => FORMAT_HTML);
       $param->visible = 1;
       }
     elseif ($action == 'edit') {
@@ -8589,7 +9259,7 @@ class ilm_settings {
           $param->param_value = str_replace(", ", "\n", $iassign_ilm_config->param_value); //MOOC2014
 
         $param->param_value = $iassign_ilm_config->param_value;
-        $param->description = $iassign_ilm_config->description;
+        $param->description = array('text' => $iassign_ilm_config->description, 'format' => FORMAT_HTML);
         $param->visible = $iassign_ilm_config->visible;
         }
       }
@@ -8605,7 +9275,7 @@ class ilm_settings {
         else //MOOC2014
           $param->param_value = str_replace(", ", "\n", $iassign_ilm_config->param_value); //MOOC2014
 
-        $param->description = $iassign_ilm_config->description;
+        $param->description = array('text' => $iassign_ilm_config->description, 'format' => FORMAT_HTML);
         $param->visible = $iassign_ilm_config->visible;
         }
       }
@@ -8646,12 +9316,12 @@ class ilm_settings {
     else //MOOC2014
       $newentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $newentry->description = $param->description;
+    $newentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $newentry->visible = $param->visible;
 
     $newentry->id = $DB->insert_record("iassign_ilm_config", $newentry);
     if (!$newentry->id) {
-      print_error('error_add_param', 'iassign');
+      throw new \moodle_exception('error_add_param', 'iassign');
       }
     }
 
@@ -8674,7 +9344,7 @@ class ilm_settings {
     else //MOOC2014
       $updentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $updentry->description = $param->description;
+    $updentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $updentry->visible = $param->visible;
 
     if (!$DB->update_record("iassign_ilm_config", $updentry)) {
@@ -8698,12 +9368,12 @@ class ilm_settings {
     else //MOOC2014
       $newentry->param_value = str_replace("\r\n", ", ", $param->param_value); //MOOC2014
 
-    $newentry->description = $param->description;
+    $newentry->description = is_array($param->description) ? $param->description['text'] : $param->description;
     $newentry->visible = $param->visible;
 
     $newentry->id = $DB->insert_record("iassign_ilm_config", $newentry);
     if (!$newentry->id) {
-      print_error('error_add_param', 'iassign');
+      throw new \moodle_exception('error_add_param', 'iassign');
       }
     }
 
@@ -8714,7 +9384,7 @@ class ilm_settings {
     global $DB;
 
     if (!$DB->delete_records("iassign_ilm_config", array('id' => $param_id))) {
-      print_error('error_delete_param', 'iassign');
+      throw new \moodle_exception('error_delete_param', 'iassign');
       }
     }
 
@@ -10612,7 +11282,7 @@ class iassign_language {
   //  @return string Return an string in the language selected
   static function get_description_lang ($lang, $descriptions) {
     $description_lang = "";
-    $description = json_decode($descriptions);
+    $description = json_decode((string)$descriptions);
     if ($description == null) {
       $description_lang = $descriptions;
       }
@@ -10634,7 +11304,7 @@ class iassign_language {
   //  @return string Return as string with all languages
   static function get_all_lang ($descriptions) {
     $langs = "";
-    $description = json_decode($descriptions);
+    $description = json_decode((string)$descriptions);
     if ($description) {
       foreach ($description as $key => $value) {
         $langs .= $key . " ; ";
@@ -10650,7 +11320,10 @@ class iassign_language {
   //  @return string Return as string with xml tags
   static function json_to_xml ($json) {
     $xml = "";
-    $json = json_decode($json);
+    $json = json_decode((string)$json);
+    if (!$json) {
+      return $xml;
+      }
     foreach ($json as $key => $value) {
       $xml .= "\n    <" . $key . ">" . $value . "</" . $key . ">";
       }
@@ -10676,21 +11349,22 @@ class iassign_log {
     $newentry = new stdClass();
     $newentry->time = time();
     $newentry->userid = $USER->id;
-    $newentry->ip = $_SERVER['REMOTE_ADDR'];
+    // Fallback to empty values in CLI executions where web server globals are absent.
+    $newentry->ip = $_SERVER['REMOTE_ADDR'] ?? getremoteaddr();
     $newentry->course = $COURSE->id;
     $newentry->cmid = $cmid;
     $newentry->ilmid = $ilmid;
     $newentry->action = $action;
     $newentry->info = $information;
     $newentry->language = current_language();
-    $newentry->user_agent = $_SERVER['HTTP_USER_AGENT'];
+    $newentry->user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
     if (ini_get("browscap") && function_exists('get_browse')) {
       $browser = get_browse(null, true);
       $newentry->javascript = $browser['javascript'];
       $newentry->java = $browser['javaapplets'];
       }
     if (!$newentry->id = $DB->insert_record("iassign_log", $newentry))
-      print_error('error_add_log', 'iassign');
+      throw new \moodle_exception('error_add_log', 'iassign');
     } // static function add_log($action, $information = "", $cmid = 0, $ilmid = 0)
 
   } // class iassign_log

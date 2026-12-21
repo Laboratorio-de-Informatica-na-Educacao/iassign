@@ -362,12 +362,55 @@ class html5 implements ilm_handle {
     }
   var iassignStrIncompleteProgram = " . json_encode(get_string('ilm_incomplete_program', 'iassign'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ";
 
+  // Scripted collaboration: 1 if the answer differs from the one the iLM returned right after loading, measured by the
+  // group panel (locallib.php!iassign_group_panel_js(), G.hasContent()); 1 (= unknown) without the panel and in the
+  // other modes. Sent with saves ('hascontent') and submissions ('iassign_hascontent').
+  function iassignHasContent () {
+    try {
+      if (window.iassignGroup && typeof window.iassignGroup.hasContent === 'function')
+        return window.iassignGroup.hasContent() ? 1 : 0;
+      }
+    catch (err) { }
+    return 1;
+    }
+  function iassignSetHasContent () {
+    if (document.formEnvio && document.formEnvio.iassign_hascontent)
+      document.formEnvio.iassign_hascontent.value = iassignHasContent();
+    }
+
+  // Scripted collaboration - message before submitting: asks the group panel (G.checkSubmit()) before a submission. Returns
+  // true when the submission must not go on now: the panel either explains why it is blocked, or calls 'proceed' once
+  // the server allows it (an allowance is valid for a few seconds, so the same submission is not checked twice). The
+  // server checks the rule again on the submission itself (locallib.php!get_answer()).
+  var iassignGateOkUntil = 0, iassignGatePending = false;
+  function iassignSubmitGate (proceed) {
+    var G = window.iassignGroup;
+    if (!G || typeof G.checkSubmit !== 'function' || Date.now() < iassignGateOkUntil) return false;
+    if (iassignGatePending) return true; // a second click while the server is still being asked
+    iassignGatePending = true;
+    var spinner = document.getElementById('spinner-loading');
+    if (spinner) spinner.style.visibility = 'visible';
+    G.checkSubmit(function (allowed) {
+      iassignGatePending = false;
+      if (!allowed) {
+        window.flagclick = false;
+        if (spinner) spinner.style.visibility = 'hidden';
+        return;
+        }
+      iassignGateOkUntil = Date.now() + 5000;
+      proceed();
+      });
+    return true;
+    }
+
   function jsAnalyseAnswer () { // this function will call the iLM function 'getEvaluation()'
     if (iassignAnswerUnloadable(window.frames[0].getAnswer())) {
       window.flagclick = false;
       alert(iassignStrIncompleteProgram);
       return false;
       }
+    if (iassignSubmitGate(jsAnalyseAnswer)) // scripted collaboration: message before submitting
+      return false;
     document.getElementById('spinner-loading').style.visibility = 'visible';
     setTimeout(function(){
       document.getElementById('spinner-loading').style.visibility = 'hidden';
@@ -391,6 +434,7 @@ class html5 implements ilm_handle {
     document.formEnvio.iLM_PARAM_ArchiveContent.value = strAnswer;
     document.formEnvio.iLM_PARAM_ActivityEvaluation.value = answerGrade;
     document.formEnvio.iLM_PARAM_RealGrade.value = answerGrade;
+    iassignSetHasContent();
     console.log('./iassign/ilm_handlers/html5.php: jsAnalyseAnswer(): iLM_PARAM_RealGrade<-' + answerGrade);
     console.log(' * iLM_PARAM_ArchiveContent=' + strAnswer);
     console.log('-----');
@@ -421,10 +465,13 @@ class html5 implements ilm_handle {
       alert(iassignStrIncompleteProgram);
       return false;
       }
+    else if (iassignSubmitGate(function () { getEvaluationCallback(evaluation); })) // scripted collaboration: message before submitting
+      return false;
     else if (submissionbehavior == 1) { // iLM has no submition button, use the form one
       document.formEnvio.iLM_PARAM_ArchiveContent.value = strAnswer;
       document.formEnvio.iLM_PARAM_ActivityEvaluation.value = evaluationResult;
       document.formEnvio.iLM_PARAM_RealGrade.value = evaluation;
+      iassignSetHasContent();
       //D alert(strAnswer);
       document.formEnvio.submit();
       return true; // success
@@ -435,6 +482,7 @@ class html5 implements ilm_handle {
       formData.append('iLM_PARAM_ActivityEvaluation', evaluationResult);
       formData.append('iLM_PARAM_RealGrade', evaluation);
       formData.append('iLM_ajax', 1);
+      formData.append('iassign_hascontent', iassignHasContent());
       var request = new XMLHttpRequest();
       request.open('POST', '" . $enderecoPOST . "');
       request.onload = function (e) {
@@ -442,7 +490,12 @@ class html5 implements ilm_handle {
         window.flagclick = false;
         document.getElementById('spinner-loading').style.visibility = 'hidden';
         if (request.readyState === 4) {
-          if (request.status === 200) {
+          if (request.status === 409 && window.iassignGroup && typeof window.iassignGroup.onSubmitBlocked === 'function') {
+            // scripted collaboration: refused by the message rule - the answer was kept as a saved state
+            window.iassignGroup.onSubmitBlocked();
+          } else if (request.status === 200) {
+            // group panel: a submission may unlock the teammates' versions (scripted collaboration)
+            if (window.iassignGroup && typeof window.iassignGroup.refresh === 'function') window.iassignGroup.refresh();
             document.getElementById('check-message-success-submission').style.visibility = 'visible';
             setTimeout(function(){
               document.getElementById('check-message-success-submission').style.visibility = 'hidden';
@@ -481,6 +534,7 @@ class html5 implements ilm_handle {
     // working over; the server refuses to overwrite a newer state saved by a teammate and answers 'CONFLICT'.
     formData.append('base_time', window.iassignGroup ? window.iassignGroup.baseTime : -1);
     formData.append('force', (window.iassignGroup && window.iassignGroup.forceNext) ? 1 : 0); // 'Save mine anyway' after a conflict
+    formData.append('hascontent', iassignHasContent()); // scripted collaboration: see iassignHasContent()
     var request = new XMLHttpRequest();
     request.open('POST', '" . $enderecoPOST_save . "');
     request.onload = function (e) {
@@ -578,6 +632,7 @@ class html5 implements ilm_handle {
       $iassign .= " <input type='hidden' name='iLM_PARAM_ArchiveContent' value=''>\n";
       $iassign .= " <input type='hidden' name='iLM_PARAM_ActivityEvaluation' value=''>\n";
       $iassign .= " <input type='hidden' name='iLM_PARAM_RealGrade' value=''>\n";
+      $iassign .= " <input type='hidden' name='iassign_hascontent' value='1'>\n"; // scripted collaboration, see iassignHasContent()
 
       // Default: enable button to submit activity - need to avoid "Warning: Undefined variable $disabled_button in..."
       $disabled_button = ""; // {iassign_ilm}.action_buttons==1 <=> do not use the submition button of the form
@@ -624,7 +679,8 @@ class html5 implements ilm_handle {
           $iassign .= "  <button class='btn btn-secondary' type='button' onClick='window.jsSaveState();' title='" .
             s(get_string('message_save_state_iassign', 'iassign')) . "'>" . get_string('save_state_iassign', 'iassign') . "</button>\n";
 
-        $iassign .= "  <button " . $disabled_button . " class='btn btn-primary' type='button' onClick='window.flagclick = true; window.jsAnalyseAnswer();' title='" .
+        // id: the group panel marks it (aria-disabled + explanation) while the message rule blocks the submission
+        $iassign .= "  <button " . $disabled_button . " id='iassign-submit-button' class='btn btn-primary' type='button' onClick='window.flagclick = true; window.jsAnalyseAnswer();' title='" .
           s(get_string('message_submit_iassign', 'iassign')) . "'>" . get_string('submit_iassign', 'iassign') . "</button>\n";
 
         $iassign .= "</div>\n<div class='iassign-action-status' role='status' aria-live='polite'>\n" .
@@ -1159,7 +1215,7 @@ else echo "ilm_handlers/html5.php!delete_ilm(.): else k==0, ilm_id=" . $ilm_id .
 
       if (empty($file_jar)) {
         $msg_error = get_string('error_add_ilm', 'iassign') . "<br/>In new_ilm: file_jar empty, files_extract=" . $files_extract . "<br/>\n";
-        print_error($msg_error);
+        throw new \moodle_exception($msg_error);
         //xx print_error('error_add_ilm', 'iassign');
         //print("New file = " . file_jar . "<br/>");
         }
@@ -1211,7 +1267,7 @@ else echo "ilm_handlers/html5.php!delete_ilm(.): else k==0, ilm_id=" . $ilm_id .
             $newentry->visible = (String) $value->visible;
             $newentry->id = $DB->insert_record("iassign_ilm", $newentry); //2023/05/08 //leo voltar
             if (!$newentry->id) {
-              print_error('error_add_param', 'iassign');
+              throw new \moodle_exception('error_add_param', 'iassign');
               }
             }
           } // if ($iassign_ilm_instance->params->param)
@@ -1297,7 +1353,7 @@ echo " - completado file_jar=" . $file_jar. "<br/>\n"; //2025/04/11 leo
       // $file_jar = html5::adjust_File_jar($file_jar); // do not use tag 'file_jar' from 'ilm-application.xml', use actual directory name
       if (empty($file_jar)) {
         $msg_error = get_string('error_add_ilm', 'iassign') . "<br/>In import_ilm: file_jar empty, files_extract=" . $files_extract . "<br/>\n";
-        print_error($msg_error); //xx print_error('error_add_ilm', 'iassign'); //D print("Import file = " . file_jar . "<br/>");  
+        throw new \moodle_exception($msg_error); //xx print_error('error_add_ilm', 'iassign'); //D print("Import file = " . file_jar . "<br/>");  
         }
       else { // if (empty($file_jar))
         $iassign_ilm = $DB->get_record('iassign_ilm', array("parent" => 0, "name" => $ilm_xml_name));
@@ -1344,7 +1400,7 @@ echo " - completado file_jar=" . $file_jar. "<br/>\n"; //2025/04/11 leo
             $newentry->id = $DB->insert_record("iassign_ilm", $newentry);
 
             if (!$newentry->id) {
-              print_error('error_add_param', 'iassign');
+              throw new \moodle_exception('error_add_param', 'iassign');
               }
             }
           } // if ($application_xml->params->param)

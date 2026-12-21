@@ -46,6 +46,7 @@ require_login();
 if (isguestuser()) {
   die();
   }
+require_capability('moodle/site:config', context_system::instance());
 
 // Parameters GET e POST
 $ilm_id = optional_param('ilm_id', 0, PARAM_INT);
@@ -215,7 +216,6 @@ if ($action == 'add') { // add new iLM using data from form and package from ZIP
 else
 
 if ($action == 'import') { // must be file with extension 'ipz'
-echo "settings_ilm.php: 5 - action=" . $action . "<br/>"; //leo //DEBUG remover
   // About IPZ format see https://www.matematica.br/ia/about_ilm-application.html
   $title = get_string('import_ilm', 'iassign') . $OUTPUT->help_icon('import_ilm', 'iassign');
   $PAGE->set_title($title);
@@ -223,35 +223,23 @@ echo "settings_ilm.php: 5 - action=" . $action . "<br/>"; //leo //DEBUG remover
   $param->action = $action;
   $CFG->action_ilm = $action;
 
-echo "settings_ilm.php: 6 - action=" . $action . "<br/>"; //leo //DEBUG remover
-
   $mform = new mod_ilm_form(); // in 'settings_form.php': class mod_ilm_form
-echo "settings_ilm.php: 7 - action=" . $action . "<br/>"; //leo //DEBUG remover
   $mform->set_data($param);
   if ($mform->is_cancelled()) { // enter here if user "clicks" at button "Cancel"
-echo "settings_ilm.php: 8 - action=" . $action . "<br/>"; //leo //DEBUG remover
     close_window();
     die;
     }
   else if ($formdata = $mform->get_data()) { // enter here if user adds an IPZ file and "clicks" at button "Sava changes"
-echo "settings_ilm.php: 9 - action=" . $action . "<br/>"; //leo //DEBUG remover
     $filename = strtolower($mform->get_new_filename('file'));      
     $extension = explode(".", $filename);
-echo "settings_ilm.php: 10 - explode filename="; print_r($extension); echo "<br/>"; //leo //DEBUG remover
-// settings_ilm.php: 10 - explode filename=Array ( [0] => ifractions_2025_04_07 [1] => ipz ) 
-//if (is_array($extension)) $extension = $extension[sizeof($extension)-1];
-//echo "settings_ilm.php: 11 - filename=" . $filename . ", extension=" . $extension . "<br/>"; //leo //DEBUG remover
     if ($extension[count($extension) - 1] == 'ipz') {
-echo "settings_ilm.php: 12 - action=" . $action . "<br/>"; //leo //DEBUG remover
        $retorno = ilm_settings::import_ilm($formdata->file); // locallib.php: class ilm_settings
-echo "settings_ilm.php: 13 - retorno=" . ($retorno?"true":"false") . "<br/>"; //leo //DEBUG remover
        if ($retorno == true) {
          close_window(5, true);
          die;
          }
       }
     else { // Open a frame (on the same page) with warnings
-echo "settings_ilm.php: 10 - action=" . $action . "<br/>"; //leo //DEBUG remover
       print($OUTPUT->notification(get_string('error_upload_ilm', 'iassign'), 'notifyproblem'));
       }
     }
@@ -264,7 +252,6 @@ echo "settings_ilm.php: 10 - action=" . $action . "<br/>"; //leo //DEBUG remover
 else
 
 if ($action == 'confirm_delete_ilm') { // Step 1 to remove iLM: will provide information about activities with this iLM
-echo "<br/><br/><br/><br/><br/>settings_ilm.php: (0) delete  action=" . $action . ", ilm_parent=" . $ilm_parent . "<br/>\n"; //2025/04/11 leo
   // iLM removal: step 1
   // After Admin "click" button "Delete iLM", it reaches this point (verify the presence of activities of this iLM and ask Admin to confirm his intention)
   // If Admin "click" "Continue" (to confirm remotion) it calls "settings_ilm.php!$action=='delete'"
@@ -281,7 +268,6 @@ echo "<br/><br/><br/><br/><br/>settings_ilm.php: (0) delete  action=" . $action 
 else
 
 if ($action == 'delete') { // Step 2 to remove iLM:
-echo "<br/><br/><br/><br/><br/>settings_ilm.php: delete action=" . $action . "<br/>\n"; //2025/04/11 leo
   // iLM removal: step 2
   // After Admin "click" button "Delete iLM" and confirm his intention to remove the iLM, reaches this point (really remove the iLM)
   // If Admin "click" "Continue" (to confirm remotion) it calls "settings_ilm.php!$action=='delete'"
@@ -290,10 +276,8 @@ echo "<br/><br/><br/><br/><br/>settings_ilm.php: delete action=" . $action . "<b
   
   $PAGE->set_pagelayout('redirect');
   $parent = ilm_settings::delete_ilm($ilm_id); // ./locallib.php
-echo "settings_ilm.php: (1) delete parent null, action=" . $action . "<br/>\n"; //2025/04/11 leo
 
   if ($parent == null) {
-echo "settings_ilm.php: (2) delete parent null<br/>\n"; //2025/04/11 leo
     $title = get_string('delete_ilm', 'iassign');
     $PAGE->set_title($title);
     $PAGE->set_pagelayout('base');

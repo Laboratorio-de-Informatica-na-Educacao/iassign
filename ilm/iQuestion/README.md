@@ -42,6 +42,16 @@ dentro de um `<iframe>`. O iAssign se comunica com ele de duas formas:
     mantida).
 - **Modo aluno**: a tela do tipo escolhido; a resposta salva é restaurada ao
   reabrir.
+- **Somente leitura** (`iLM_PARAM_ReadOnly=true`, modo aluno): mostra a
+  resposta salva sem deixar alterá-la. O iAssign (3.0.18 em diante) usa esse
+  modo para mostrar uma versão do histórico e, na colaboração com roteiro, a
+  versão de um colega.
+  - Os botões continuam focáveis e legíveis pelo leitor de tela
+    (`aria-disabled="true"`), mas não fazem nada.
+  - Arrastar as linhas fica desligado.
+  - "Verificar" não aparece, para não revelar se a resposta mostrada está
+    certa.
+  - Um aviso no topo diz que a resposta é somente leitura.
 - **Avaliação** (0 a 1):
   - múltipla escolha: 1 se acertou, 0 se errou;
   - completar o código: fração das lacunas preenchidas corretamente;
@@ -149,6 +159,9 @@ VS Code.)
 ```
 index.html?iLM_PARAM_Assignment=<url_para_um_arquivo_de_conteudo_json>
 ```
+
+Para ver a mesma resposta em modo somente leitura (como no histórico de
+versões e na versão do colega), acrescente `&iLM_PARAM_ReadOnly=true`.
 
 ## Cadastrando no iAssign (como admin)
 

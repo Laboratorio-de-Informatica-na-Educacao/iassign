@@ -51,6 +51,7 @@
  *   + Filter files in view of select iLM files (Block and Module).
  *   + Changes for implement iLM version.
  *   + Change file for Moodle filesystem (MoodleData).
+ * @version v 3.0.18  2026/12/18
  * @version v 3.0.14  2026/09/18
  * @version v 3.0.12  2026/08/29
  * @version v 3.0.12  2023/09/18
@@ -90,6 +91,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+// v 3.0.18 2026/12/18 (3.0.18 2026121800) scripted collaboration ("Colaboração com roteiro"): individual solution/grade, teammate's version after the first attempt, pair messages with sentence starters, message before submitting
 // v 3.0.17 2026/11/13 (3.0.17 2026111300) research instrumentation: events, work sessions (both conditions), submission author
 // v 3.0.16 2026/11/12 (3.0.16 2026111200) group collaboration screen: group panel, who saved/when, presence, conflict detection, live sync
 // v 3.0.15 2026/09/28 (3.0.15 2026092800) asynchronous "save current state" button: student can save in-progress work and resume later
@@ -108,8 +110,7 @@ defined('MOODLE_INTERNAL') || die();
 // v 1.0    2012/10/16
 
 $plugin->component = 'mod_iassign';  // Full name of the plugin (used for diagnostics)
-$plugin->release = '3.0.17 (Build: 2026111300)'; // Human-readable version name
-$plugin->version = 2026111300;     // The current module version (Date: YYYYMMDDXX)
+$plugin->release = '3.0.18 (Build: 2026121800)'; // Human-readable version name
+$plugin->version = 2026121800;     // The current module version (Date: YYYYMMDDXX)
 $plugin->requires = 2015111610;      // Requires this Moodle version since 3.0.0)
 $plugin->maturity = MATURITY_STABLE; // How stable the plugin is: MATURITY_ALPHA, MATURITY_BETA, MATURITY_RC, MATURITY_STABLE (Moodle 2.0 and above)
-$plugin->cron = 60;

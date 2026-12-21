@@ -1,7 +1,10 @@
 <?php
 /**
  * A student opened an activity (exercise) of iAssign: objectid = {iassign_statement}.id.
- * See collab_event_base for the common 'other' data (iassign_statementid, groupsize).
+ * other['groupstatus'] (since 3.0.18) = 'individual' (individual activity), 'nogroup' (group activity, but the student
+ * has no group in its grouping), 'alone' (only member of the group) or 'group' - 'nogroup' and 'alone' work as an
+ * individual activity, see group_collab::group_status().
+ * See collab_event_base for the common 'other' data (iassign_statementid, groupsize, groupmode).
  *
  * @package   mod_iassign
  * @copyright iMath (http://www.matematica.br) and LInE (http://line.ime.usp.br) - Computer Science Dep. of IME-USP (Brazil)
